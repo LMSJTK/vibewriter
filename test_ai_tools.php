@@ -1,4 +1,5 @@
 <?php
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 /**
  * Test script for AI binder tools
  * This tests the read, update, and delete functionality
@@ -26,7 +27,7 @@ define('CLI_TEST_MODE', true);
 
 // Include the file but suppress the header output
 ob_start();
-require_once __DIR__ . '/api/ai_chat.php';
+require_once __DIR__ . '/tests/legacy_ai_tools.php';
 ob_end_clean(); // Discard the header output
 
 // Resume normal output

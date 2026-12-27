@@ -102,3 +102,25 @@ test('the character page can load both classic scripts in the same window', () =
     assert.equal(typeof page.sendCharacterMessage, 'function');
     assert.equal(typeof page.saveDialogueToScene, 'function');
 });
+
+test('chat uses Unicode offsets and leaves surrounding whitespace in the scene', () => {
+    const page = mockWorkspace();
+    page.load('discussions.js');
+    const scene = '🌊 Wait. Wait.\n';
+    const editor = { getText: (start, length) => scene.slice(start, start + length) };
+    const range = { index: scene.lastIndexOf(' Wait.'), length: 7 };
+    const selection = page.selectedPassage(editor, range);
+    assert.equal(selection.passage_start, [...'🌊 Wait. '].length);
+    assert.equal(selection.passage, 'Wait.');
+    assert.equal(page.selectedPassage(editor, { index: 2, length: 1 }), null);
+    assert.equal(page.selectedPassage(editor, { index: 3, length: 0 }), null);
+});
+
+test('book chat loads alongside each story reference page', () => {
+    for (const name of ['characters', 'locations', 'plot_threads']) {
+        const page = mockWorkspace();
+        page.load('discussions.js');
+        page.load(name + '.js');
+        assert.equal(typeof page.selectedPassage, 'function');
+    }
+});

@@ -1,4 +1,5 @@
 <?php
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 /**
  * Direct test of AI update functionality
  * This bypasses the UI to test the API directly
@@ -20,7 +21,7 @@ define('CLI_TEST_MODE', true);
 
 // Capture and suppress initial output
 ob_start();
-require_once __DIR__ . '/api/ai_chat.php';
+require_once __DIR__ . '/tests/legacy_ai_tools.php';
 $capturedOutput = ob_get_clean();
 
 // Now call the API directly

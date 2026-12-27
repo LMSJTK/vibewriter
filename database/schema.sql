@@ -224,6 +224,38 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
     INDEX idx_context (context_type, context_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- A discussion belongs to a writer and one section, or to the book as a whole.
+-- Keep the original ai_conversations table as a read-only, unscoped archive.
+CREATE TABLE IF NOT EXISTS writing_threads (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    book_id INT NOT NULL,
+    item_id INT DEFAULT NULL,
+    title VARCHAR(160) NOT NULL,
+    notes TEXT NOT NULL,
+    version INT UNSIGNED NOT NULL DEFAULT 0,
+    updated_at DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
+    FOREIGN KEY (item_id) REFERENCES book_items(id) ON DELETE CASCADE,
+    INDEX idx_discussions (book_id, user_id, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS writing_turns (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    thread_id INT NOT NULL,
+    prompt TEXT NOT NULL,
+    reply MEDIUMTEXT NOT NULL,
+    model VARCHAR(128) NOT NULL,
+    revision INT UNSIGNED DEFAULT NULL,
+    passage MEDIUMTEXT,
+    passage_start INT UNSIGNED DEFAULT NULL,
+    status ENUM('chat','pending','applied','dismissed') NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (thread_id) REFERENCES writing_threads(id) ON DELETE CASCADE,
+    INDEX idx_turns (thread_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Snapshots table (version control for scenes)
 CREATE TABLE IF NOT EXISTS snapshots (
     id INT AUTO_INCREMENT PRIMARY KEY,

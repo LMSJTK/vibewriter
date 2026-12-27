@@ -1,0 +1,88 @@
+/* Scene chat shares the editor's typography, theme and recovery dialogs. */
+#openDiscussion[aria-expanded=true] { background: #ebeafe; color: #43388e; }
+#aiChatSidebar {
+    width: clamp(355px, 30vw, 445px);
+    flex-shrink: 0;
+    color: #26324a;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-y: auto;
+}
+#aiChatSidebar [hidden] { display: none; }
+#aiChatSidebar .ai-chat-header { border: 0; padding: 16px 18px 7px; gap: 10px; }
+#aiChatSidebar .ai-chat-header > div { min-width: 0; }
+#aiChatSidebar h3 { color: #242741; font-size: 18px; }
+.discussion-section { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #59667a; }
+.discussion-bar { padding: 5px 18px 8px; border-bottom: 1px solid #e1e5ef; }
+.discussion-row { display: flex; align-items: center; gap: 10px; }
+.discussion-row select {
+    min-width: 0; flex: 1; font: inherit; font-size: 13px; color: #25304a;
+    background: #fff; border: 1px solid #cfd6e4; border-radius: 7px; padding: 8px;
+}
+#discussionNew { color: #493ba0; background: #efedff; padding: 9px 11px; font-weight: 600; }
+.discussion-links { margin-top: 6px; gap: 14px; }
+.discussion-links button, .chat-link, #discussionPassage button {
+    border: none; padding: 2px 0; background: none; font: inherit; font-size: 12px;
+    font-weight: 600; color: #5043a0; cursor: pointer;
+}
+.discussion-links button:hover, .chat-link:hover { text-decoration: underline; }
+#discussionRefresh { margin-left: auto; font-size: 18px; line-height: 1; }
+#aiChatSidebar button:disabled { opacity: .55; cursor: default; transform: none; }
+#discussionSetup { background: #fff6df; color: #704400; padding: 10px 18px; font-size: 13px; }
+#aiChatMessages { padding: 18px; min-height: 160px; overscroll-behavior: contain; }
+.discussion-empty { padding: 6px 0; color: #536077; }
+.discussion-empty h4 { font: 600 21px/1.35 Georgia, serif; color: #252744; }
+.discussion-empty p { margin: 6px 0 18px; font-size: 14px; }
+.discussion-prompt {
+    display: block; background: white; cursor: pointer; border: 1px solid #d9dfec;
+    color: #403581; font: inherit; font-size: 13px; padding: 10px 12px; border-radius: 10px;
+    text-align: left; margin: 8px 0; width: 100%;
+}
+.discussion-prompt:hover { background: #f6f5ff; border-color: #b7aceb; }
+.discussion-message { font-size: 14px; line-height: 1.6; margin: 0 0 18px; overflow-wrap: anywhere; }
+.discussion-message strong { display: block; font-size: 12px; color: #5342a0; margin-bottom: 3px; }
+.discussion-message.writer { background: #f1f2fa; border-radius: 14px 14px 3px 14px; margin-left: 24px; padding: 10px 14px; }
+.discussion-message.writer strong { color: #58637c; }
+.discussion-message details { color: #57637c; font-size: 13px; margin-top: 6px; }
+.discussion-message summary { cursor: pointer; }
+.discussion-text { white-space: pre-wrap; }
+.discussion-actions { margin-top: 7px; }
+#aiChatSidebar .ai-chat-input-area { padding: 12px 16px; gap: 9px; }
+#aiChatSidebar .ai-chat-tools { gap: 6px; }
+#aiChatSidebar .dictation-btn, #aiChatSidebar .ai-voice-toggle { font-size: 12px; padding: 5px 8px; }
+#aiChatSidebar .ai-chat-input-row { position: relative; }
+#aiChatSidebar textarea {
+    min-width: 0; padding: 10px 90px 10px 12px; border-radius: 10px; font-size: 14px;
+    line-height: 1.45; border: 1px solid #c8cfdf;
+}
+#aiChatSidebar textarea:focus { outline: 2px solid #dcd6ff; border-color: #7764c4; }
+#discussionSend { position: absolute; right: 7px; bottom: 7px; padding: 9px 12px; font-size: 13px; background: #5747af; }
+.discussion-foot { font-size: 11px; color: #5b687f; }
+#discussionStatus { font-size: 13px; color: #5043a0; }
+#discussionStatus:empty { display: none; }
+#discussionStatus.chat-error, .writing-dialog .chat-error { color: #a33137; }
+.discussion-modes { padding: 3px; background: #eef0f7; display: flex; border-radius: 10px; }
+.discussion-modes button {
+    flex: 1; background: transparent; border: 0; font-family: inherit; font-size: 13px;
+    color: #505b74; padding: 7px 4px; border-radius: 8px; font-weight: 500; cursor: pointer;
+}
+.discussion-modes [aria-pressed=true] { color: #44349a; box-shadow: 0 1px 3px #25235722; background: white; font-weight: 600; }
+#discussionPassage { display: flex; align-items: center; gap: 8px; border-left: 3px solid #9c8bdf; padding-left: 9px; color: #536080; font-size: 13px; }
+#discussionPassage span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#discussionPassage button { font-size: 18px; }
+#discussionPreviewBody pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f7fb; border-radius: 10px; padding: 16px; font: 15px/1.6 Georgia, serif; margin: 12px 0 20px; }
+#revisionReview .dialog-row { justify-content: flex-end; flex-wrap: wrap; }
+#revisionDismiss { margin-right: auto; }
+#revisionDraft { background: #f1f8f3; }
+body:has(#aiChatSidebar.active) .mini-vibe-controls { display: none; }
+@media(max-width: 1024px) {
+    #aiChatSidebar.active {
+        position: fixed; z-index: 1500; right: 0; top: 0; max-height: none;
+        height: 100vh; height: 100dvh; width: min(100%, 410px); box-shadow: -10px 0 60px #1b245b26;
+    }
+}
+@media(max-height: 740px) {
+    #aiChatSidebar .ai-chat-input-area { gap: 6px; padding: 8px 14px; }
+    #aiChatSidebar .ai-chat-header { padding: 8px 16px 0; }
+    #aiChatInput { height: 64px; }
+}

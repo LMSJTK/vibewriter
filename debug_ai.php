@@ -1,4 +1,5 @@
 <?php
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 /**
  * Debug AI Chat - Shows detailed info about AI context and responses
  */
@@ -13,7 +14,7 @@ if (!isset($_SESSION['user_id'])) {
 
 define('CLI_TEST_MODE', true);
 ob_start();
-require_once __DIR__ . '/api/ai_chat.php';
+require_once __DIR__ . '/tests/legacy_ai_tools.php';
 ob_end_clean();
 
 header('Content-Type: text/plain; charset=utf-8');
