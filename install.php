@@ -135,8 +135,8 @@
 
                 // Step 3: Execute schema
                 echo '<p>Step 3: Creating tables... ';
-                $schema = file_get_contents('database/schema.sql');
-                $pdo->exec($schema);
+                require_once __DIR__ . '/includes/schema.php';
+                installWritingSchema($pdo);
                 echo '<span class="success">✓ Tables created</span></p>';
 
                 // Step 4: Update config file
@@ -152,7 +152,7 @@
                 echo '<p style="margin-top: 20px;"><strong class="success">✓ Installation completed successfully!</strong></p>';
                 echo '<a href="index.php" class="btn">Go to VibeWriter</a>';
 
-            } catch (PDOException $e) {
+            } catch (Throwable $e) {
                 echo '<span class="error">✗ Error: ' . htmlspecialchars($e->getMessage()) . '</span></p>';
                 echo '</div>';
                 echo '<a href="install.php" class="btn">Try Again</a>';

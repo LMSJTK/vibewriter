@@ -35,10 +35,12 @@ $aiVoiceConfig = getAIChatVoiceConfig();
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="csrf-token" content="<?php echo h(generateCSRFToken()); ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo h($character['name']); ?> - Characters - VibeWriter</title>
     <link rel="stylesheet" href="assets/css/main.css">
     <link rel="stylesheet" href="assets/css/characters.css">
+    <link rel="stylesheet" href="assets/css/recovery.css">
 </head>
 <body>
     <!-- Top Navbar -->
@@ -231,6 +233,7 @@ $aiVoiceConfig = getAIChatVoiceConfig();
         </div>
 
         <div class="tab-content" id="tab-dialogue">
+            <div id="dialogueHistory" class="dialogue-history">
             <?php if ($stats['dialogue_count'] === 0): ?>
                 <div class="empty-state">
                     <div class="empty-icon">💬</div>
@@ -245,11 +248,9 @@ $aiVoiceConfig = getAIChatVoiceConfig();
                     <?php endif; ?>
                 </div>
             <?php else: ?>
-                <div id="dialogueHistory" class="dialogue-history">
-                    <!-- Will be loaded via AJAX -->
-                    <p style="text-align: center; color: var(--text-muted);">Loading dialogue history...</p>
-                </div>
+                <p style="text-align: center; color: var(--text-muted);">Loading dialogue history...</p>
             <?php endif; ?>
+            </div>
         </div>
     </div>
 
@@ -336,6 +337,19 @@ $aiVoiceConfig = getAIChatVoiceConfig();
         const characterName = <?php echo json_encode($character['name']); ?>;
         const characterHasDialogueCapability = <?php echo (!empty($character['personality']) && !empty($character['speech_patterns'])) ? 'true' : 'false'; ?>;
     </script>
+    <dialog class="writing-dialog compact" id="dialogueDialog" aria-labelledby="dialogueTitle">
+        <form id="dialogueForm">
+            <h2 id="dialogueTitle">Save dialogue to a scene</h2>
+            <label>Scene<select id="dialogueTarget" required></select></label>
+            <label>Text to append<textarea id="dialoguePreview" rows="7" required></textarea></label>
+            <p>Review or edit the exchange. A snapshot will preserve the scene before this addition.</p>
+            <div class="dialog-row">
+                <button class="btn" type="button" onclick="this.closest('dialog').close()">Cancel</button>
+                <button class="btn btn-primary" type="submit">Append to scene</button>
+            </div>
+        </form>
+    </dialog>
+    <script src="assets/js/writing.js"></script>
     <script src="assets/js/book.js"></script>
     <script src="assets/js/character_detail.js"></script>
 </body>

@@ -4,36 +4,19 @@
 
 VibeWriter is a comprehensive web-based application designed for authors who want to write, organize, and develop their books with the assistance of AI. Inspired by professional writing tools like Scrivener, Atticus, and Plottr, VibeWriter combines powerful organizational features with generative AI to help you bring your stories to life.
 
-## Features
+## Current features
 
-### 🎯 Core Features (Implemented)
+- Organize multiple books with folders, chapters, scenes, notes and research in a hierarchical binder.
+- Draft with rich text, scene synopses, word counts, status, dictation and autosave.
+- Plan with a drag-and-drop corkboard, a sortable outliner, section details and independent outline notes.
+- Track characters, locations and open or resolved plot threads. Preview saved dialogue before appending it to a scene.
+- Compare and restore text versions, recover deleted sections, download a book backup and export a plain text or Markdown manuscript.
 
-- **Hierarchical Project Structure (Binder)** - Organize your book with folders, chapters, scenes, and notes in a flexible tree structure
-- **Auto-Saving Editor** - Write without worry with automatic content saving
-- **AI Chat Assistant** - Get help with plot development, character creation, scene writing, and more using Claude or GPT models
-- **Multiple Book Projects** - Manage multiple books simultaneously
-- **User Authentication** - Secure login and registration system
-- **Word Count Tracking** - Monitor your progress with real-time word counts
-- **Status Tracking** - Mark items as "To Do", "In Progress", "Done", or "Revised"
-- **Snapshots/Version Control** - Create snapshots of your work before major revisions
-- **Synopsis Support** - Write brief summaries for each chapter/scene
-- **Planning Workspace** - Toggle between an editor, visual corkboard, and sortable outliner with drag-and-drop reordering that stays in sync with the binder
-
-### 🚀 Upcoming Features
-
-- **Character Sheets** - Detailed character profiles with AI-generated descriptions and images
-- **Split-Screen Reference Mode** - View research materials while writing
-- **Metadata Tracking** - Custom fields like POV, Setting, Subplot for advanced organization
-- **Export Functionality** - Export to PDF, EPUB, DOCX, and other formats
-- **Location/Worldbuilding Manager** - Organize settings and world details
-- **Plot Thread Tracking** - Manage main plots and subplots
-- **Research Material Integration** - Store PDFs, images, and web links within your project
-- **AI Image Generation** - Generate character portraits and scene visuals
-- **Collaboration Features** - Share and co-author books
+The existing AI, voice, portrait and playlist integrations need separate service configuration. No API key is needed for drafting, planning, recovery or export. AI model selection and multi-turn conversation support are separate work. The chat sidebar can show past messages even when the model request only includes the latest turn.
 
 ## Technology Stack
 
-- **Backend**: PHP 7.4+ with PDO (no frameworks - pure vanilla PHP)
+- **Backend**: PHP 8.1+ with PDO (no frameworks - pure vanilla PHP)
 - **Database**: MySQL/MariaDB
 - **Frontend**: HTML5, CSS3, Vanilla JavaScript
 - **AI Integration**: Anthropic Claude or OpenAI GPT chat models
@@ -43,16 +26,24 @@ VibeWriter is a comprehensive web-based application designed for authors who wan
 
 ### Requirements
 
-- PHP 7.4 or higher
+- PHP 8.1 or higher with PDO MySQL. Use a maintained release. Enable cURL for external services.
 - MySQL 5.7+ or MariaDB 10.2+
 - Web server (Apache, Nginx, or PHP built-in server)
 - Composer (optional, not currently required)
 
-### Quick Start
+### Upgrade an existing installation
+
+1. Back up the database and uploads. Pause writes, deploy the updated files together and keep your local database and provider settings.
+2. From the application root run `php database/upgrade.php` against your configured database **before opening the new editor**. The CLI script fills in missing tables, columns and indexes and can be rerun. Test it on a copy first. It works whether or not you previously applied the character migration. Do not reapply the old SQL migration.
+3. Reload open tabs. Check a disposable scene, restore a snapshot and restore a downloaded book backup on the dashboard. Older snapshots contain only the section text, so restoring one keeps today's synopsis.
+
+The CLI and website both use `config/database.php`. For an isolated environment you can override its connection with `VIBEWRITER_DB_HOST`, `VIBEWRITER_DB_NAME`, `VIBEWRITER_DB_USER` and `VIBEWRITER_DB_PASS`. Both processes must use the same settings. To roll back, restore the previous application and the matching pre-upgrade database together. The older code cannot distinguish trashed sections.
+
+### Quick start for a new installation
 
 1. **Clone the repository**
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/LMSJTK/vibewriter.git
    cd vibewriter
    ```
 
@@ -65,14 +56,7 @@ VibeWriter is a comprehensive web-based application designed for authors who wan
    - Enter your database credentials
    - The installer will create the database and tables automatically
 
-4. **Configure AI (Optional but Recommended)**
-  - Get an Anthropic Claude API key from https://console.anthropic.com/ or use an OpenAI API key with GPT-4.1/GPT-5.1 models
-   - Edit `config/config.php` and add your API key:
-     ```php
-     define('AI_API_KEY', 'your-api-key-here');
-     ```
-
-5. **Register your account**
+4. **Register your account**
    - Navigate to `http://your-domain/register.php`
    - Create your user account
    - Start writing!
@@ -88,7 +72,7 @@ USE vibewriter;
 SOURCE database/schema.sql;
 ```
 
-Then update `config/database.php` with your credentials.
+Then update `config/database.php` with your credentials. Both the installer and the full schema include the character tables and version history.
 
 ## Usage Guide
 
@@ -104,7 +88,7 @@ Then update `config/database.php` with your credentials.
 1. Open your book from the dashboard
 2. Use the **Binder** (left sidebar) to create chapters and scenes
 3. Click on any item to start writing
-4. Your work auto-saves every 2 seconds
+4. Autosave runs after a short pause. Press Ctrl+S or Cmd+S to save immediately. Wait for **Saved** before closing the browser. If a request fails, use **Retry**. If another tab already changed the text, copy your draft before reloading. When browser storage is available, the current tab also keeps a temporary copy of unsaved scene and outline text for reload recovery.
 
 ### Using the AI Assistant
 
@@ -131,13 +115,24 @@ Then update `config/database.php` with your credentials.
 4. Selecting a card or row updates the binder/editor selection so your writing, planning, and metadata always stay in sync.
 5. Use **Outline Notes** for a traditional nested outline. Press Tab/Shift+Tab (or the toolbar buttons) to indent/outdent bullets, and jot down freeform beats or questions that auto-save as you type.
 
-### Version Control with Snapshots
+### Recover drafts and export a book
 
-Before making major changes:
-1. Click the "Snapshot" button
-2. Give it a descriptive name (optional)
-3. Continue editing with confidence
-4. Restore from snapshots if needed
+- Open **Version history** on a section or **Outline history** in Outline Notes. Name a snapshot before a major revision. Automatic versions save the previous nonempty text at most once every five minutes per section or outline during edits. There is no background timer when idle.
+- Choose a version to compare its text with the current draft. **Restore selected version** restores the stored formatting and creates a **Before restore** snapshot. Section versions cover content and synopsis, leaving the title and planning details alone.
+- **Move to Trash** keeps nested items and their snapshots. Use **Trash** in the binder to bring a section back. Separately removed children stay in Trash. If the original parent is in Trash the restored section returns to the top level. Trash is retained until the project is deleted.
+- Choose **Export** for UTF-8 text or Markdown with headings in binder order. Both contain active chapters and scenes. These are reading copies without rich-text styling, notes, or synopses.
+- Choose **Export → Download backup** for a restorable JSON file. **My Books → Restore a backup** creates an independent book with the original title, binder, notes, metadata, versions, Trash, outline, characters, locations and plot threads. It excludes chats, dialogue logs, playlists and media. Keep database and upload backups for full site recovery. The server's PHP upload, POST and memory limits must accommodate your file.
+
+### Test the writing workflow
+
+Run `node --test tests/*.test.js` with Node 20+ for planning utilities, script compatibility, editor event handling, slow saves and retries. For database checks, configure a **disposable** database whose name ends in `_test` via the environment variables above, then run the commands below.
+
+```sh
+php database/upgrade.php
+php tests/manuscript.php
+```
+
+The integration test creates a temporary user and removes that user's data on completion. It covers old snapshots, revisions, metadata, nested deletion and recovery, export order, backup import and rollback.
 
 ## Project Structure
 
@@ -210,13 +205,15 @@ The application uses a comprehensive relational database structure:
 
 ## API Endpoints
 
-All API endpoints return JSON responses:
+The editor posts JSON with its session's `X-CSRF-Token` header for saves and recovery. Text writes include a numeric `revision` from the editor. A stale write returns HTTP 409 and keeps the stored version. Snapshots require a book and the section ID or an explicit outline target.
 
 - `POST /api/save_item.php` - Auto-save content
 - `POST /api/create_item.php` - Create new item
 - `POST /api/update_item.php` - Update item properties
 - `POST /api/delete_item.php` - Delete item
 - `POST /api/create_snapshot.php` - Create version snapshot
+- `POST /api/recovery.php` - List, preview and restore versions or recover trash
+- `GET /api/export.php` - Download a manuscript or book backup
 - `POST /api/ai_chat.php` - AI chat interaction
 
 ## Configuration
@@ -230,22 +227,9 @@ define('DB_USER', 'your_username');
 define('DB_PASS', 'your_password');
 ```
 
-### AI Configuration
-Edit `config/config.php`:
-```php
-// AI provider configuration
-define('AI_PROVIDER', 'anthropic'); // 'anthropic' or 'openai'
-define('AI_API_KEY', 'your-ai-api-key');
-if (AI_PROVIDER === 'openai') {
-    define('AI_API_ENDPOINT', 'https://api.openai.com/v1/chat/completions');
-} else {
-    define('AI_API_ENDPOINT', 'https://api.anthropic.com/v1/messages');
-}
-define('AI_MODEL', 'claude-3-5-sonnet-20241022'); // e.g., 'gpt-5.1-chat-latest' when using OpenAI
+### AI configuration
 
-// Optional: Image generation
-define('IMAGE_API_KEY', 'your-image-api-key');
-```
+Keep provider settings local to your installation. The bundled model names are historical defaults. Verify model availability and tool compatibility before enabling AI. Manuscript recovery works independently of these integrations.
 
 ## Development Roadmap
 
@@ -260,7 +244,7 @@ define('IMAGE_API_KEY', 'your-image-api-key');
 ### Phase 2: Character & World Building (In Progress)
 - [ ] Character sheet templates
 - [ ] AI character generation
-- [ ] Location/setting manager
+- [x] Location/setting manager
 - [ ] World-building tools
 - [ ] Character relationship mapping
 
@@ -279,6 +263,8 @@ define('IMAGE_API_KEY', 'your-image-api-key');
 - [ ] Mood boards
 
 ### Phase 5: Export & Publishing
+- [x] Plain text and Markdown manuscript export
+- [x] Restorable book backup
 - [ ] Export to PDF
 - [ ] Export to EPUB
 - [ ] Export to DOCX

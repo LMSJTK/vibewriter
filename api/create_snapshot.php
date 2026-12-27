@@ -1,33 +1,11 @@
 <?php
-/**
- * Create snapshot of book item (version control)
- */
-require_once __DIR__ . '/../config/config.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/book_items.php';
-require_once __DIR__ . '/../includes/books.php';
-
-header('Content-Type: application/json');
-
-if (!isLoggedIn()) {
-    jsonResponse(['success' => false, 'message' => 'Not authenticated'], 401);
+require_once __DIR__ . '/../includes/writing_api.php';
+[$bookId, $itemId, $data] = writingRequest();
+if (!$itemId && ($data['target'] ?? '') !== 'outline') {
+    writingError('Select a section or the outline.');
 }
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    jsonResponse(['success' => false, 'message' => 'Invalid request method'], 405);
+$title = $data['title'] ?? '';
+if (!is_string($title) || strlen($title) > 255) {
+    writingError('Choose a shorter snapshot name.');
 }
-
-$data = json_decode(file_get_contents('php://input'), true);
-
-$itemId = $data['item_id'] ?? null;
-$title = $data['title'] ?? null;
-
-if (!$itemId) {
-    jsonResponse(['success' => false, 'message' => 'Missing item ID'], 400);
-}
-
-// Create the snapshot
-$result = createSnapshot($itemId, $title);
-
-jsonResponse($result);
-?>
+writingResult(createSnapshot($bookId, $itemId, $data['revision'] ?? null, $title));

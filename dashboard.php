@@ -2,11 +2,33 @@
 require_once 'config/config.php';
 require_once 'includes/auth.php';
 require_once 'includes/books.php';
+require_once 'includes/book_backup.php';
 
 requireLogin();
 
 $user = getCurrentUser();
 $books = getUserBooks($user['id']);
+
+// The query flag also survives a request larger than PHP's post_max_size.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['restore'])) {
+    $upload = $_FILES['backup'] ?? [];
+    try {
+        if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($upload['tmp_name'])) {
+            throw new DomainException('Upload failed. Check the file and the server upload limit.');
+        }
+        if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+            throw new DomainException('Your session changed. Reload and try again.');
+        }
+        $backup = json_decode(file_get_contents($upload['tmp_name']), true, 32, JSON_THROW_ON_ERROR);
+        if (!is_array($backup)) throw new DomainException('Invalid backup.');
+        $restoredId = restoreBookBackup($backup, $user['id']);
+        redirect('book.php?id=' . $restoredId);
+    } catch (DomainException $error) {
+        $restoreError = $error->getMessage();
+    } catch (Throwable $error) {
+        $restoreError = 'Could not restore this backup. Check the file and database configuration.';
+    }
+}
 
 // Handle book creation
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'create') {
@@ -48,6 +70,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             <h2>My Books</h2>
             <button class="btn btn-primary" onclick="showNewBookModal()">+ New Book</button>
         </div>
+
+        <?php if (isset($restoreError)): ?>
+            <p role="alert"><?php echo h($restoreError); ?></p>
+        <?php endif; ?>
+        <details class="backup-import">
+            <summary>Restore a backup</summary>
+            <p>Choose a VibeWriter JSON file to create a separate book. Existing books stay unchanged.</p>
+            <form action="dashboard.php?restore=1" method="post" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?php echo h(generateCSRFToken()); ?>">
+                <input type="file" name="backup" accept=".json,application/json" aria-label="Book backup" required>
+                <button type="submit" class="btn btn-primary btn-sm">Restore as a new book</button>
+            </form>
+        </details>
 
         <?php if (empty($books)): ?>
             <div class="empty-state">

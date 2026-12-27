@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/characters.php';
+require_once __DIR__ . '/../includes/books.php';
 
 header('Content-Type: application/json');
 
@@ -23,7 +24,10 @@ if (!$characterId) {
     jsonResponse(['success' => false, 'message' => 'Character ID required'], 400);
 }
 
-// Get dialogue history
+$bookId = (int)($_GET['book_id'] ?? 0);
+if (!getBook($bookId, getCurrentUserId()) || !getCharacter($characterId, $bookId)) {
+    jsonResponse(['success' => false, 'message' => 'Character not found'], 404);
+}
 $dialogues = getCharacterDialogues($characterId, 50);
 
 jsonResponse([

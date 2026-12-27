@@ -27,12 +27,9 @@ const planningParentKeyFor = typeof PlanningUtils.parentKeyFor === 'function'
 let activeWorkspaceView = initialWorkspaceView;
 let planningStatusTimer = null;
 
-const outlineNotesState = {
-    ready: false,
-    dirty: false,
-    saving: false,
-    timer: null,
-};
+let sceneQueue;
+let outlineQueue;
+const planningWrites = new Set();
 
 const planningState = {
     ready: false,
@@ -48,10 +45,6 @@ const planningDragState = {
 };
 
 const richTextEditors = {};
-
-// Auto-save timer
-let autoSaveTimer;
-let hasUnsavedChanges = false;
 
 // Dictation state
 let dictationRecognition = null;
@@ -109,13 +102,10 @@ function setupQuillEditor({ key, containerId, sourceId, toolbarId, placeholder }
     richTextEditors[key] = { quill, source };
     document.body.classList.add('quill-enabled');
 
-    quill.on('text-change', (_delta, _oldDelta, source) => {
-        if (source === 'silent') {
-            return;
+    quill.on('text-change', (_delta, _oldDelta, changeSource) => {
+        if (changeSource !== 'silent') {
+            source.value = normalizeRichTextValue(quill.root.innerHTML || '');
         }
-
-        const html = quill.root.innerHTML || '';
-        source.value = normalizeRichTextValue(html);
     });
 
     return quill;
@@ -160,12 +150,17 @@ function normalizeRichTextValue(html) {
         return '';
     }
 
-    const trimmed = html.trim();
-    return trimmed === '<p><br></p>' ? '' : trimmed;
+    return html === '<p><br></p>' ? '' : html;
 }
 
 // Initialize
 document.addEventListener('DOMContentLoaded', function() {
+    // This script also supplies voice controls on the story reference pages.
+    if (!document.getElementById('workspaceTabs')) {
+        initializeDictation();
+        initializeAIChatVoice();
+        return;
+    }
     initializeRichTextEditors();
     initializeEditor();
     initializeTreeToggles();
@@ -227,24 +222,109 @@ function initializeRichTextEditors() {
     });
 }
 
+function editorQueue(target, fields, indicator, endpoint) {
+    const node = document.getElementById(indicator);
+    const revision = Number(node.dataset.revision);
+    const draftKey = ['vibewriter', document.body.dataset.writer, bookId, target, target === 'outline' ? '' : itemId].join('/');
+    const read = () => Object.fromEntries(fields.map(([field, key, id]) => [field, getRichTextValue(key, id)]));
+    const queue = new WritingQueue({
+        revision, read, draftKey,
+        status(state, message) {
+            node.classList.remove('saved', 'saving', 'error');
+            node.classList.add(state);
+            node.textContent = message;
+            if (state === 'error') {
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'btn btn-sm';
+                retry.textContent = 'Retry';
+                retry.onclick = () => queue.flush();
+                node.append(' ', retry);
+            }
+        },
+        async send(data) {
+            const result = await writingPost(endpoint, {
+                book_id: bookId, item_id: target === 'outline' ? null : itemId, ...data
+            });
+            if (target === 'item') {
+                updateWordCount(result.word_count);
+                updateBookWordCountDisplay(result.book_word_count);
+                const item = planningState.itemsById[itemId];
+                if (item) {
+                    item.synopsis = data.synopsis;
+                    item.word_count = result.word_count;
+                    renderCorkboard();
+                    if (!document.activeElement.closest('#outlinerTableBody [contenteditable]')) {
+                        renderOutliner();
+                    }
+                }
+                if (result.vibe_needed) {
+                    requestBookVibe({ milestoneLabel: result.vibe_label, milestoneValue: result.vibe_value });
+                }
+            }
+            return result;
+        }
+    });
+    for (const [, key, id] of fields) bindEditorChange(key, id, () => queue.change());
+
+    // After a reload, never silently replace a newer server copy.
+    let draft;
+    try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch (_) {}
+    if (draft && fields.some(([field]) => draft[field] !== read()[field])) {
+        const name = target === 'outline' ? 'outline' : 'section';
+        if (draft.revision === revision && confirm('Recover the unsaved ' + name + ' draft from this tab?')) {
+            for (const [field, key, id] of fields) setRichTextValue(key, draft[field], id);
+            queue.change();
+        } else if (draft.revision !== revision) {
+            offerDraftCopy(draft, name);
+        }
+    }
+    queue.cache();
+    return queue;
+}
+
 function initializeEditor() {
-    const markPendingSave = () => {
-        hasUnsavedChanges = true;
-        showSavingIndicator();
-        clearTimeout(autoSaveTimer);
-        autoSaveTimer = setTimeout(saveContent, 2000);
-    };
-
-    bindEditorChange('content', 'contentEditor', markPendingSave);
-    bindEditorChange('synopsis', 'synopsis', markPendingSave);
-
-    // Warn before leaving if unsaved changes
-    window.addEventListener('beforeunload', function(e) {
-        if (hasUnsavedChanges) {
+    if (itemId && document.getElementById('contentEditor')) {
+        sceneQueue = editorQueue('item', [
+            ['content', 'content', 'contentEditor'], ['synopsis', 'synopsis', 'synopsis']
+        ], 'saveIndicator', 'save_item');
+    }
+    window.addEventListener('beforeunload', e => {
+        if (sceneQueue?.dirty || outlineQueue?.dirty || planningWrites.size) {
             e.preventDefault();
             e.returnValue = '';
         }
     });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) flushWriting();
+    });
+    document.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            flushWriting();
+        }
+    });
+}
+
+async function flushWriting() {
+    do {
+        const saves = [...planningWrites];
+        if (sceneQueue?.dirty) saves.push(sceneQueue.flush());
+        if (outlineQueue?.dirty) saves.push(outlineQueue.flush());
+        if ((await Promise.all(saves)).includes(false)) return false;
+    } while (sceneQueue?.dirty || outlineQueue?.dirty || planningWrites.size);
+    return true;
+}
+
+async function navigateBook(url) {
+    if (await flushWriting()) window.location.assign(url);
+    else alert('Some changes could not be saved. Stay on this page and retry.');
+}
+
+function trackPlanning(promise) {
+    planningWrites.add(promise);
+    promise.finally(() => planningWrites.delete(promise));
+    return promise;
 }
 
 function bindEditorChange(key, fallbackId, handler) {
@@ -258,76 +338,6 @@ function bindEditorChange(key, fallbackId, handler) {
     const fallback = document.getElementById(fallbackId);
     if (fallback) {
         fallback.addEventListener('input', handler);
-    }
-}
-
-// Save content via AJAX
-async function saveContent() {
-    if (!itemId) return;
-
-    const content = getRichTextValue('content', 'contentEditor');
-    const synopsis = getRichTextValue('synopsis', 'synopsis');
-
-    try {
-        const response = await fetch('api/save_item.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                item_id: itemId,
-                book_id: bookId,
-                content: content,
-                synopsis: synopsis
-            })
-        });
-
-        const result = await response.json();
-
-        if (result.success) {
-            hasUnsavedChanges = false;
-            showSavedIndicator();
-            // Update word count if provided
-            if (result.word_count !== undefined) {
-                updateWordCount(result.word_count);
-            }
-            if (result.book_word_count !== undefined) {
-                updateBookWordCountDisplay(result.book_word_count);
-            }
-            if (result.vibe_needed) {
-                requestBookVibe({
-                    milestoneLabel: result.vibe_label,
-                    milestoneValue: result.vibe_value
-                });
-            }
-        } else {
-            showErrorIndicator();
-        }
-    } catch (error) {
-        console.error('Save failed:', error);
-        showErrorIndicator();
-    }
-}
-
-// Save indicators
-function showSavingIndicator() {
-    const indicator = document.getElementById('saveIndicator');
-    if (indicator) {
-        indicator.innerHTML = '<span class="saving">💾 Saving...</span>';
-    }
-}
-
-function showSavedIndicator() {
-    const indicator = document.getElementById('saveIndicator');
-    if (indicator) {
-        indicator.innerHTML = '<span class="saved">✓ All changes saved</span>';
-    }
-}
-
-function showErrorIndicator() {
-    const indicator = document.getElementById('saveIndicator');
-    if (indicator) {
-        indicator.innerHTML = '<span class="error">⚠️ Save failed</span>';
     }
 }
 
@@ -647,6 +657,7 @@ function initializeTreeToggles() {
 
 function toggleTreeItem(toggleElement) {
     toggleElement.classList.toggle('expanded');
+    toggleElement.setAttribute('aria-expanded', String(toggleElement.classList.contains('expanded')));
     const treeItem = toggleElement.closest('.tree-item');
     const childList = treeItem.querySelector(':scope > .tree-list');
     if (childList) {
@@ -759,124 +770,16 @@ window.addEventListener('popstate', () => {
 
 // Traditional outline notes (freeform nested plans)
 function initializeOutlineNotes() {
-    const outlineEntry = richTextEditors.outlineNotes;
-    const editor = document.getElementById('outlineNotesEditor');
-
-    if (!bookId) {
-        return;
+    // Server-render the initial value and revision together. No late fetch
+    // can replace the writer's first keystrokes.
+    outlineQueue = editorQueue('outline', [['outline', 'outlineNotes', 'outlineNotesEditor']],
+        'outlineNotesStatus', 'save_outline_notes');
+    if (!richTextEditors.outlineNotes) {
+        document.getElementById('outlineNotesEditor').addEventListener('keydown', handleOutlineKeydown);
     }
-
-    if ((!outlineEntry || !outlineEntry.quill) && !editor) {
-        return;
-    }
-
-    const addBulletBtn = document.getElementById('outlineAddBullet');
-    const indentBtn = document.getElementById('outlineIndent');
-    const outdentBtn = document.getElementById('outlineOutdent');
-
-    if (outlineEntry?.quill) {
-        outlineEntry.quill.on('text-change', () => {
-            outlineNotesState.dirty = true;
-            setOutlineStatus('saving', 'Drafting…');
-            scheduleOutlineSave();
-        });
-    }
-
-    if (editor && !outlineEntry?.quill) {
-        editor.addEventListener('keydown', handleOutlineKeydown);
-        editor.addEventListener('input', () => {
-            outlineNotesState.dirty = true;
-            setOutlineStatus('saving', 'Drafting…');
-            scheduleOutlineSave();
-        });
-    }
-
-    if (addBulletBtn) {
-        addBulletBtn.addEventListener('click', insertOutlineBulletAtCursor);
-    }
-
-    if (indentBtn) {
-        indentBtn.addEventListener('click', () => adjustOutlineIndentation('indent'));
-    }
-
-    if (outdentBtn) {
-        outdentBtn.addEventListener('click', () => adjustOutlineIndentation('outdent'));
-    }
-
-    loadOutlineNotes();
-}
-
-function setOutlineStatus(state, message) {
-    const status = document.getElementById('outlineNotesStatus');
-    if (!status) {
-        return;
-    }
-
-    status.classList.remove('saving', 'error');
-    if (state) {
-        status.classList.add(state);
-    }
-    status.textContent = message;
-}
-
-function scheduleOutlineSave() {
-    clearTimeout(outlineNotesState.timer);
-    outlineNotesState.timer = setTimeout(saveOutlineNotes, 900);
-}
-
-async function loadOutlineNotes() {
-    outlineNotesState.ready = false;
-    setOutlineStatus('saving', 'Loading outline…');
-
-    try {
-        const response = await fetch(`api/get_outline_notes.php?book_id=${encodeURIComponent(bookId)}`);
-        const payload = await response.json();
-
-        if (!payload.success) {
-            throw new Error(payload.message || 'Unable to load outline');
-        }
-
-        setRichTextValue('outlineNotes', payload.outline || '', 'outlineNotesEditor');
-
-        outlineNotesState.ready = true;
-        outlineNotesState.dirty = false;
-        setOutlineStatus(null, 'Outline ready');
-    } catch (error) {
-        console.error('Failed to load outline notes', error);
-        setOutlineStatus('error', error.message || 'Failed to load outline');
-    }
-}
-
-async function saveOutlineNotes() {
-    if (!outlineNotesState.ready || outlineNotesState.saving || !outlineNotesState.dirty) {
-        return;
-    }
-
-    outlineNotesState.saving = true;
-    setOutlineStatus('saving', 'Saving…');
-
-    const outline = getRichTextValue('outlineNotes', 'outlineNotesEditor');
-
-    try {
-        const response = await fetch('api/save_outline_notes.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ book_id: bookId, outline })
-        });
-
-        const payload = await response.json();
-        if (!payload.success) {
-            throw new Error(payload.message || 'Unable to save outline');
-        }
-
-        outlineNotesState.dirty = false;
-        setOutlineStatus(null, 'Outline saved');
-    } catch (error) {
-        console.error('Failed to save outline notes', error);
-        setOutlineStatus('error', error.message || 'Failed to save outline');
-    } finally {
-        outlineNotesState.saving = false;
-    }
+    document.getElementById('outlineAddBullet').addEventListener('click', insertOutlineBulletAtCursor);
+    document.getElementById('outlineIndent').addEventListener('click', () => adjustOutlineIndentation('indent'));
+    document.getElementById('outlineOutdent').addEventListener('click', () => adjustOutlineIndentation('outdent'));
 }
 
 function handleOutlineKeydown(event) {
@@ -894,9 +797,6 @@ function insertOutlineBulletAtCursor() {
         const range = quill.getSelection(true) || { index: quill.getLength(), length: 0 };
         quill.formatLine(range.index, range.length || 1, { list: 'bullet' }, 'user');
         quill.setSelection(range.index, 0, 'silent');
-        outlineNotesState.dirty = true;
-        setOutlineStatus('saving', 'Drafting…');
-        scheduleOutlineSave();
         return;
     }
 
@@ -915,9 +815,7 @@ function insertOutlineBulletAtCursor() {
     editor.setSelectionRange(caretPosition, caretPosition);
     editor.focus();
 
-    outlineNotesState.dirty = true;
-    setOutlineStatus('saving', 'Drafting…');
-    scheduleOutlineSave();
+    outlineQueue.change();
 }
 
 function adjustOutlineIndentation(direction) {
@@ -938,9 +836,6 @@ function adjustOutlineIndentation(direction) {
             quill.formatLine(lineIndex, line.length(), 'indent', nextIndent === 0 ? false : nextIndent, 'user');
         });
 
-        outlineNotesState.dirty = true;
-        setOutlineStatus('saving', 'Drafting…');
-        scheduleOutlineSave();
         return;
     }
 
@@ -979,9 +874,7 @@ function adjustOutlineIndentation(direction) {
     editor.setSelectionRange(newStart, newEnd);
     editor.focus();
 
-    outlineNotesState.dirty = true;
-    setOutlineStatus('saving', 'Drafting…');
-    scheduleOutlineSave();
+    outlineQueue.change();
 }
 
 // Binder <-> planning sync helpers
@@ -1012,7 +905,11 @@ function initializeBinderSelectionSync() {
     });
 }
 
-function handleItemSelection(nextItemId, options = {}) {
+async function handleItemSelection(nextItemId, options = {}) {
+    if (options.navigation !== false && !(await flushWriting())) {
+        alert('Could not save your changes. Retry before switching scenes.');
+        return;
+    }
     if (!Number.isFinite(nextItemId)) {
         return;
     }
@@ -1257,7 +1154,7 @@ function renderCorkboard() {
         body.className = 'card-body';
         const synopsis = (item.synopsis || '').trim();
         if (synopsis) {
-            body.textContent = synopsis;
+            body.textContent = manuscriptPlainText(synopsis);
         } else {
             const placeholder = document.createElement('span');
             placeholder.className = 'empty';
@@ -1580,6 +1477,8 @@ async function persistPlanningOrder(parentId, order, announceMessage) {
     } catch (error) {
         console.error('Failed to reorder items', error);
         announcePlanningStatus(error.message || 'Failed to reorder items', 'error');
+        await initializePlanningViews();
+        return false;
     }
 }
 
@@ -1602,7 +1501,7 @@ function applyNewOrder(parentId, newOrder, options = {}) {
     renderCorkboard();
     renderOutliner();
     syncBinderOrder(parentId ?? null, newOrder);
-    persistPlanningOrder(parentId ?? null, newOrder, options.announce);
+    trackPlanning(persistPlanningOrder(parentId ?? null, newOrder, options.announce));
 }
 
 function computeReorderedOrder(order, draggedId, targetId) {
@@ -1803,28 +1702,17 @@ function handleEditableKeydown(event) {
     }
 }
 
-async function updateItemFields(itemId, payload) {
+function updateItemFields(itemId, payload) {
+    return trackPlanning(saveItemFields(itemId, payload));
+}
+
+async function saveItemFields(itemId, payload) {
     if (!bookId) {
         return false;
     }
 
     try {
-        const response = await fetch('api/update_item.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(Object.assign({
-                item_id: itemId,
-                book_id: bookId
-            }, payload))
-        });
-
-        const result = await response.json();
-        if (!result.success) {
-            throw new Error(result.message || 'Update failed');
-        }
-
+        await writingPost('update_item', { item_id: itemId, book_id: bookId, ...payload });
         announcePlanningStatus('Changes saved', 'success');
         return true;
     } catch (error) {
@@ -2437,6 +2325,7 @@ function closeNewItemModal() {
 }
 
 async function createNewItem() {
+    if (!(await flushWriting())) return alert('Save your changes before creating another section.');
     const parentId = document.getElementById('parentItemId').value || null;
     const itemType = document.getElementById('itemType').value;
     const title = document.getElementById('itemTitle').value;
@@ -2466,7 +2355,7 @@ async function createNewItem() {
 
         if (result.success) {
             // Redirect to the new item
-            window.location.href = `book.php?id=${bookId}&item=${result.item_id}`;
+            await navigateBook(`book.php?id=${bookId}&item=${result.item_id}`);
         } else {
             alert('Failed to create item: ' + result.message);
         }
@@ -2476,89 +2365,22 @@ async function createNewItem() {
     }
 }
 
-// Update item status
-async function updateItemStatus(itemId, status) {
-    try {
-        const response = await fetch('api/update_item.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                item_id: itemId,
-                book_id: bookId,
-                status: status
-            })
-        });
-
-        const result = await response.json();
-        if (result.success) {
-            showSavedIndicator();
-        }
-    } catch (error) {
-        console.error('Status update failed:', error);
+async function updateItemStatus(id, status) {
+    if (await updateItemFields(id, { status })) {
+        if (planningState.itemsById[id]) planningState.itemsById[id].status = status;
+    } else {
+        document.getElementById('itemStatusSelect').value = planningState.itemsById[id]?.status || 'to_do';
     }
 }
 
-// Delete item
-async function deleteItem(itemId) {
-    if (!confirm('Are you sure you want to delete this item? This action cannot be undone.')) {
-        return;
-    }
-
+async function deleteItem(id) {
+    if (!confirm('Move this section and its children to Trash? You can restore them later.')) return;
+    if (!(await flushWriting())) return alert('Save your changes before moving this section.');
     try {
-        const response = await fetch('api/delete_item.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                item_id: itemId,
-                book_id: bookId
-            })
-        });
-
-        const result = await response.json();
-
-        if (result.success) {
-            // Redirect to book root
-            window.location.href = `book.php?id=${bookId}`;
-        } else {
-            alert('Failed to delete item: ' + result.message);
-        }
+        await writingPost('delete_item', { book_id: bookId, item_id: id });
+        window.location.assign('book.php?id=' + bookId);
     } catch (error) {
-        console.error('Delete failed:', error);
-        alert('Failed to delete item');
-    }
-}
-
-// Snapshot
-async function createSnapshot(itemId) {
-    const title = prompt('Enter a name for this snapshot (optional):');
-    if (title === null) return; // User cancelled
-
-    try {
-        const response = await fetch('api/create_snapshot.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                item_id: itemId,
-                title: title
-            })
-        });
-
-        const result = await response.json();
-
-        if (result.success) {
-            alert('Snapshot created successfully!');
-        } else {
-            alert('Failed to create snapshot: ' + result.message);
-        }
-    } catch (error) {
-        console.error('Snapshot failed:', error);
-        alert('Failed to create snapshot');
+        alert(error.message);
     }
 }
 
@@ -3100,15 +2922,6 @@ function showPlotThreadUpdateNotification(createdThreads, updatedThreads) {
     }, 15000);
 }
 
-// Placeholder functions for features to be implemented
 function showCharactersPanel() {
-    window.location.href = 'characters.php?id=' + bookId;
-}
-
-function showItemMetadata(itemId) {
-    alert('Metadata editor coming soon!');
-}
-
-function showExportModal() {
-    alert('Export functionality coming soon!');
+    navigateBook('characters.php?id=' + bookId);
 }
