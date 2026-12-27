@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/manuscript.php';
 
 /**
  * Get all items for a book in hierarchical structure
@@ -13,8 +14,8 @@ function getBookItems($bookId) {
     $pdo = getDBConnection();
     $stmt = $pdo->prepare("
         SELECT * FROM book_items
-        WHERE book_id = ?
-        ORDER BY position ASC
+        WHERE book_id = ? AND trash_root_id IS NULL
+        ORDER BY position ASC, id ASC
     ");
     $stmt->execute([$bookId]);
     return $stmt->fetchAll();
@@ -27,7 +28,7 @@ function getBookItem($itemId, $bookId) {
     $pdo = getDBConnection();
     $stmt = $pdo->prepare("
         SELECT * FROM book_items
-        WHERE id = ? AND book_id = ?
+        WHERE id = ? AND book_id = ? AND trash_root_id IS NULL
     ");
     $stmt->execute([$itemId, $bookId]);
     return $stmt->fetch();
@@ -37,101 +38,104 @@ function getBookItem($itemId, $bookId) {
  * Create a new book item (chapter, scene, note, etc.)
  */
 function createBookItem($bookId, $parentId, $itemType, $title, $synopsis = '', $content = '') {
-    $pdo = getDBConnection();
-
-    // Get next position
-    $stmt = $pdo->prepare("
-        SELECT COALESCE(MAX(position), -1) + 1 as next_position
-        FROM book_items
-        WHERE book_id = ? AND parent_id " . ($parentId ? "= ?" : "IS NULL")
-    );
-    $params = $parentId ? [$bookId, $parentId] : [$bookId];
-    $stmt->execute($params);
-    $position = $stmt->fetch()['next_position'];
-
-    try {
-        $stmt = $pdo->prepare("
-            INSERT INTO book_items (book_id, parent_id, item_type, title, synopsis, content, position)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        ");
-        $stmt->execute([$bookId, $parentId, $itemType, $title, $synopsis, $content, $position]);
-        return ['success' => true, 'item_id' => $pdo->lastInsertId()];
-    } catch (PDOException $e) {
-        return ['success' => false, 'message' => $e->getMessage()];
-    }
-}
-
-/**
- * Update book item
- */
-function updateBookItem($itemId, $bookId, $data) {
-    $pdo = getDBConnection();
-
-    $fields = [];
-    $values = [];
-
-    $allowedFields = ['title', 'synopsis', 'content', 'status', 'label', 'position', 'parent_id'];
-
-    foreach ($allowedFields as $field) {
-        if (isset($data[$field])) {
-            $fields[] = "$field = ?";
-            $values[] = $data[$field];
+    return writeBook($bookId, function ($pdo) use ($bookId, $parentId, $itemType, $title, $synopsis, $content) {
+        if ($parentId !== null) {
+            checkedItem($bookId, $parentId);
         }
-    }
-
-    // Update word count if content is provided
-    if (isset($data['content'])) {
-        $wordCount = str_word_count(strip_tags($data['content']));
-        $fields[] = "word_count = ?";
-        $values[] = $wordCount;
-    }
-
-    if (empty($fields)) {
-        return ['success' => false, 'message' => 'No fields to update'];
-    }
-
-    $values[] = $itemId;
-    $values[] = $bookId;
-
-    $sql = "UPDATE book_items SET " . implode(', ', $fields) . " WHERE id = ? AND book_id = ?";
-
-    try {
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($values);
-
-        // Check if any rows were actually updated
-        $rowCount = $stmt->rowCount();
-        if ($rowCount === 0) {
-            return ['success' => false, 'message' => 'Item not found or no changes made'];
-        }
-
-        // Update book's total word count
+        $stmt = $pdo->prepare('SELECT COALESCE(MAX(position), -1) + 1 FROM book_items
+            WHERE book_id = ? AND parent_id <=> ?');
+        $stmt->execute([$bookId, $parentId]);
+        $position = $stmt->fetchColumn();
+        $stmt = $pdo->prepare('INSERT INTO book_items
+            (book_id, parent_id, item_type, title, synopsis, content, position, word_count)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$bookId, $parentId, $itemType, $title, $synopsis, $content, $position, manuscriptWordCount($content)]);
+        $id = $pdo->lastInsertId();
         updateBookWordCount($bookId);
-
-        return ['success' => true];
-    } catch (PDOException $e) {
-        return ['success' => false, 'message' => $e->getMessage()];
-    }
+        return ['item_id' => $id];
+    });
 }
 
-/**
- * Delete book item
- */
+/** Both the editor and existing assistant tools go through this writer.
+ * Metadata-only changes never advance or overwrite the editor revision. */
+function updateBookItem($itemId, $bookId, $data, $revision = null) {
+    return writeBook($bookId, function ($pdo) use ($itemId, $bookId, $data, $revision) {
+        $item = checkedItem($bookId, $itemId);
+        $metadata = $data['metadata'] ?? [];
+        $updates = array_intersect_key($data, array_flip(['title', 'synopsis', 'content', 'status', 'label']));
+        if (!is_array($metadata) || (!$updates && !$metadata)) {
+            throw new DomainException('No fields to update.');
+        }
+        foreach ($updates as $value) {
+            if (!is_string($value)) {
+                throw new DomainException('Invalid item value.');
+            }
+        }
+        if (isset($updates['synopsis']) && strlen($updates['synopsis']) > 65535) {
+            throw new DomainException('The synopsis is too long. Shorten it or move text into the draft.');
+        }
+        $textChanged = false;
+        foreach (['content', 'synopsis'] as $key) {
+            if (isset($updates[$key]) && $updates[$key] !== (string)$item[$key]) {
+                $textChanged = true;
+            }
+        }
+        $next = (int)$item['revision'];
+        if ($textChanged) {
+            if ($revision !== null) {
+                requireRevision($item, $revision);
+            }
+            recordVersion($pdo, $bookId, $item, (string)$item['content'],
+                $revision === null ? 'Before assistant edit' : 'Automatic backup', $revision !== null);
+            $updates['revision'] = ++$next;
+        }
+        if (isset($updates['content'])) {
+            $updates['word_count'] = manuscriptWordCount($updates['content']);
+        }
+        if ($updates) {
+            $set = implode(' = ?, ', array_keys($updates)) . ' = ?';
+            $stmt = $pdo->prepare("UPDATE book_items SET $set WHERE id = ? AND book_id = ?");
+            $stmt->execute(array_merge(array_values($updates), [$itemId, $bookId]));
+        }
+        foreach ($metadata as $key => $value) {
+            if (!is_string($key) || !is_string($value) || strlen($value) > 65535) {
+                throw new DomainException('Invalid metadata value.');
+            }
+            setItemMetadata($itemId, strtolower(trim($key)), $value);
+        }
+        return ['revision' => $next, 'word_count' => (int)($updates['word_count'] ?? $item['word_count']),
+            'book_word_count' => updateBookWordCount($bookId)];
+    });
+}
+
+/** Keep every child, snapshot and metadata row. A separate trash operation
+ * on a child must stay separate when its parent is removed later. */
 function deleteBookItem($itemId, $bookId) {
-    $pdo = getDBConnection();
-
-    try {
-        // This will cascade delete all children
-        $stmt = $pdo->prepare("DELETE FROM book_items WHERE id = ? AND book_id = ?");
-        $stmt->execute([$itemId, $bookId]);
-
-        // Update book's total word count
+    return writeBook($bookId, function ($pdo) use ($bookId, $itemId) {
+        checkedItem($bookId, $itemId);
+        $stmt = $pdo->prepare('SELECT id, parent_id FROM book_items WHERE book_id = ? AND trash_root_id IS NULL');
+        $stmt->execute([$bookId]);
+        $children = [];
+        foreach ($stmt as $row) {
+            $children[$row['parent_id']][] = $row['id'];
+        }
+        $stack = [$itemId];
+        $ids = [];
+        while ($stack) {
+            $id = array_pop($stack);
+            if (!isset($ids[$id])) {
+                $ids[$id] = $id;
+                foreach ($children[$id] ?? [] as $child) {
+                    $stack[] = $child;
+                }
+            }
+        }
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $pdo->prepare("UPDATE book_items SET trash_root_id = ?, trashed_at = NOW()
+            WHERE book_id = ? AND id IN ($marks)")->execute(array_merge([$itemId, $bookId], array_values($ids)));
         updateBookWordCount($bookId);
-
-        return ['success' => true];
-    } catch (PDOException $e) {
-        return ['success' => false, 'message' => $e->getMessage()];
-    }
+        return [];
+    });
 }
 
 /**
@@ -149,7 +153,7 @@ function reorderBookItems($bookId, $parentId, $items) {
             $stmt = $pdo->prepare("
                 UPDATE book_items
                 SET position = ?, parent_id = ?
-                WHERE id = ? AND book_id = ?
+                WHERE id = ? AND book_id = ? AND trash_root_id IS NULL
             ");
             $stmt->execute([
                 $position,
@@ -187,47 +191,6 @@ function buildTree($items, $parentId = null) {
 }
 
 /**
- * Create a snapshot of an item (for version control)
- */
-function createSnapshot($itemId, $title = null) {
-    $pdo = getDBConnection();
-
-    // Get current content
-    $stmt = $pdo->prepare("SELECT content FROM book_items WHERE id = ?");
-    $stmt->execute([$itemId]);
-    $content = $stmt->fetch()['content'] ?? '';
-
-    if (!$title) {
-        $title = 'Snapshot ' . date('Y-m-d H:i:s');
-    }
-
-    try {
-        $stmt = $pdo->prepare("
-            INSERT INTO snapshots (item_id, title, content)
-            VALUES (?, ?, ?)
-        ");
-        $stmt->execute([$itemId, $title, $content]);
-        return ['success' => true, 'snapshot_id' => $pdo->lastInsertId()];
-    } catch (PDOException $e) {
-        return ['success' => false, 'message' => $e->getMessage()];
-    }
-}
-
-/**
- * Get snapshots for an item
- */
-function getSnapshots($itemId) {
-    $pdo = getDBConnection();
-    $stmt = $pdo->prepare("
-        SELECT * FROM snapshots
-        WHERE item_id = ?
-        ORDER BY snapshot_date DESC
-    ");
-    $stmt->execute([$itemId]);
-    return $stmt->fetchAll();
-}
-
-/**
  * Update book's total word count
  */
 function updateBookWordCount($bookId) {
@@ -237,7 +200,7 @@ function updateBookWordCount($bookId) {
         SET current_word_count = (
             SELECT COALESCE(SUM(word_count), 0)
             FROM book_items
-            WHERE book_id = ? AND item_type IN ('scene', 'chapter')
+            WHERE book_id = ? AND trash_root_id IS NULL AND item_type IN ('scene', 'chapter')
         )
         WHERE id = ?
     ");
@@ -261,7 +224,7 @@ function getItemMetadata($itemId) {
     $stmt->execute([$itemId]);
     $metadata = [];
     foreach ($stmt->fetchAll() as $row) {
-        $metadata[$row['meta_key']] = $row['meta_value'];
+        $metadata[strtolower($row['meta_key'])] = $row['meta_value'];
     }
     return $metadata;
 }

@@ -21,7 +21,7 @@ $bookId = $data['book_id'] ?? null;
 $parentId = array_key_exists('parent_id', $data) ? $data['parent_id'] : null;
 $itemIds = $data['item_ids'] ?? null;
 
-if (!$bookId || !is_array($itemIds)) {
+if (!$bookId || !is_array($itemIds) || !$itemIds) {
     jsonResponse(['success' => false, 'message' => 'Missing required fields'], 400);
 }
 
@@ -40,7 +40,7 @@ $parentId = $parentId !== null && $parentId !== '' ? (int) $parentId : null;
 $pdo = getDBConnection();
 $placeholders = implode(',', array_fill(0, count($normalizedIds), '?'));
 $stmt = $pdo->prepare(
-    "SELECT id, parent_id FROM book_items WHERE book_id = ? AND id IN ($placeholders)"
+    "SELECT id, parent_id FROM book_items WHERE book_id = ? AND trash_root_id IS NULL AND id IN ($placeholders)"
 );
 $stmt->execute(array_merge([$bookId], $normalizedIds));
 $items = $stmt->fetchAll();

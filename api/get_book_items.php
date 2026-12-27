@@ -45,7 +45,7 @@ if (!empty($itemIds)) {
         if (!isset($metadataByItem[$itemId])) {
             $metadataByItem[$itemId] = [];
         }
-        $metadataByItem[$itemId][$row['meta_key']] = $row['meta_value'];
+        $metadataByItem[$itemId][strtolower($row['meta_key'])] = $row['meta_value'];
     }
 }
 
@@ -59,6 +59,7 @@ $formattedItems = array_map(function ($item) use ($metadataByItem) {
         'title' => $item['title'],
         'synopsis' => $item['synopsis'],
         'word_count' => (int) $item['word_count'],
+        'revision' => (int) $item['revision'],
         'position' => (int) $item['position'],
         'status' => $item['status'],
         'label' => $item['label'],

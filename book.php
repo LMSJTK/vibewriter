@@ -33,23 +33,26 @@ $activePalette = $bookVibe['palette'] ?? [
 // Get current selected item
 $currentItemId = $_GET['item'] ?? null;
 $currentItem = $currentItemId ? getBookItem($currentItemId, $bookId) : null;
+$outline = readOutline($bookId);
 $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="csrf-token" content="<?php echo h(generateCSRFToken()); ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo h($book['title']); ?> - VibeWriter</title>
     <link rel="stylesheet" href="assets/css/main.css">
     <link rel="stylesheet" href="assets/css/book.css">
+    <link rel="stylesheet" href="assets/css/recovery.css">
     <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
 </head>
-<body class="book-page<?php echo $bookVibe ? ' vibe-themed' : ''; ?>">
+<body data-writer="<?php echo (int)$user['id']; ?>" class="book-page<?php echo $bookVibe ? ' vibe-themed' : ''; ?>">
     <!-- Top Navbar -->
     <nav class="navbar">
         <div class="navbar-left">
-            <a href="dashboard.php" class="back-link">← Dashboard</a>
+            <a href="dashboard.php" class="back-link" onclick="event.preventDefault(); navigateBook(this.href)">← Dashboard</a>
             <div class="book-title">
                 <h1><?php echo h($book['title']); ?></h1>
                 <span class="word-count book-word-count"><?php echo number_format($book['current_word_count']); ?> words</span>
@@ -58,8 +61,8 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
         <div class="navbar-right">
             <button class="btn btn-sm" onclick="toggleAIChat()">💬 AI Assistant</button>
             <button class="btn btn-sm" onclick="showCharactersPanel()">👥 Characters</button>
-            <button class="btn btn-sm" onclick="window.location.href='locations.php?id=<?php echo $bookId; ?>'">🗺️ Locations</button>
-            <button class="btn btn-sm" onclick="window.location.href='plot_threads.php?id=<?php echo $bookId; ?>'">🧵 Plot Threads</button>
+            <button class="btn btn-sm" onclick="navigateBook('locations.php?id=<?php echo (int)$bookId; ?>')">🗺️ Locations</button>
+            <button class="btn btn-sm" onclick="navigateBook('plot_threads.php?id=<?php echo (int)$bookId; ?>')">🧵 Plot Threads</button>
             <button class="btn btn-sm" onclick="toggleVibePanel()">🎵 Vibe</button>
             <button class="btn btn-sm" onclick="showExportModal()">📤 Export</button>
         </div>
@@ -132,6 +135,7 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
 
             <div class="binder-toolbar">
                 <button class="btn btn-sm btn-primary" onclick="showNewItemModal(null)">+ New Item</button>
+                <button type="button" class="btn btn-sm" onclick="openTrash()">Trash</button>
             </div>
 
             <div class="binder-tree" id="binderTree">
@@ -153,6 +157,7 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
                     <div class="content-header">
                         <div>
                             <h2><?php echo h($currentItem['title']); ?></h2>
+                            <div class="save-indicator saved" id="saveIndicator" role="status" data-revision="<?php echo (int)$currentItem['revision']; ?>">Saved</div>
                             <div class="item-meta">
                                 <span class="item-type"><?php echo h($currentItem['item_type']); ?></span>
                                 <span class="word-count item-word-count"><?php echo number_format($currentItem['word_count']); ?> words</span>
@@ -166,9 +171,9 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
                             </div>
                         </div>
                         <div class="content-actions">
-                            <button class="btn btn-sm" onclick="createSnapshot(<?php echo $currentItem['id']; ?>)">📸 Snapshot</button>
+                            <button type="button" class="btn btn-sm" onclick="openHistory('item')">Version history</button>
                             <button class="btn btn-sm" onclick="showItemMetadata(<?php echo $currentItem['id']; ?>)">⚙️ Metadata</button>
-                            <button class="btn btn-sm" onclick="deleteItem(<?php echo $currentItem['id']; ?>)">🗑️ Delete</button>
+                            <button class="btn btn-sm" onclick="deleteItem(<?php echo $currentItem['id']; ?>)">Move to Trash</button>
                         </div>
                     </div>
 
@@ -186,7 +191,7 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
                                 </span>
                             </div>
                             <div id="synopsisEditor" class="quill-editor synopsis-editor" aria-label="Synopsis editor"></div>
-                            <textarea class="synopsis-input richtext-source" id="synopsis" placeholder="Brief summary of this section..." aria-label="Synopsis fallback editor"><?php echo h($currentItem['synopsis']); ?></textarea>
+                            <textarea class="synopsis-input richtext-source" id="synopsis" placeholder="Brief summary of this section..." aria-label="Synopsis fallback editor"><?php echo h($currentItem['synopsis'] ?? ''); ?></textarea>
                         </div>
                     </div>
 
@@ -225,12 +230,9 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
                             </span>
                         </div>
                         <div id="contentEditorRich" class="quill-editor content-editor" aria-label="Content editor"></div>
-                        <textarea class="content-editor richtext-source" id="contentEditor" placeholder="Start writing..." aria-label="Content fallback editor"><?php echo h($currentItem['content']); ?></textarea>
+                        <textarea class="content-editor richtext-source" id="contentEditor" placeholder="Start writing..." aria-label="Content fallback editor"><?php echo h($currentItem['content'] ?? ''); ?></textarea>
                     </div>
 
-                    <div class="save-indicator" id="saveIndicator">
-                        <span class="saved">✓ All changes saved</span>
-                    </div>
                 <?php else: ?>
                     <div class="empty-editor">
                         <h3>Welcome to <?php echo h($book['title']); ?>!</h3>
@@ -306,7 +308,8 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
                         <button type="button" class="btn btn-sm" id="outlineIndent">↳ Indent</button>
                         <button type="button" class="btn btn-sm" id="outlineOutdent">↰ Outdent</button>
                     </div>
-                    <div class="outline-notes-status" id="outlineNotesStatus" aria-live="polite">Loading outline…</div>
+                    <button type="button" class="btn btn-sm" onclick="openHistory('outline')">Outline history</button>
+                    <div class="outline-notes-status saved" id="outlineNotesStatus" role="status" data-revision="<?php echo (int)$outline['revision']; ?>">Saved</div>
                 </div>
 
                 <div class="outline-notes-editor-wrap">
@@ -329,7 +332,7 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
                         </span>
                     </div>
                     <div id="outlineNotesQuill" class="quill-editor outline-notes-editor" aria-label="Outline notes editor"></div>
-                    <textarea id="outlineNotesEditor" class="outline-notes-editor richtext-source" placeholder="Type your outline here. Press Tab to indent nested beats or Shift+Tab to outdent." aria-label="Outline notes fallback editor"></textarea>
+                    <textarea id="outlineNotesEditor" class="outline-notes-editor richtext-source" placeholder="Type your outline here. Press Tab to indent nested beats or Shift+Tab to outdent." aria-label="Outline notes fallback editor"><?php echo h($outline['content'] ?? ''); ?></textarea>
                 </div>
             </section>
 
@@ -434,14 +437,18 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
         </div>
     </div>
 
+    <?php require __DIR__ . '/includes/recovery_dialogs.php'; ?>
     <script>
+        window.itemMetadata = <?php echo json_encode($currentMetadata, JSON_HEX_TAG); ?>;
         window.aiVoiceConfig = <?php echo json_encode($aiVoiceConfig, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;
         window.initialBookVibe = <?php echo json_encode($bookVibe, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;
         window.currentBookId = <?php echo (int) $book['id']; ?>;
     </script>
     <script src="https://cdn.quilljs.com/1.3.7/quill.js"></script>
     <script src="assets/js/planning-utils.js"></script>
+    <script src="assets/js/writing.js"></script>
     <script src="assets/js/book.js"></script>
+    <script src="assets/js/recovery.js"></script>
 </body>
 </html>
 
@@ -458,7 +465,7 @@ function renderTree($items, $currentItemId, $bookId, $parentId = null) {
         $html .= '<div class="tree-item-content" data-item-id="' . (int) $item['id'] . '">';
 
         if ($hasChildren) {
-            $html .= '<span class="tree-toggle" onclick="toggleTreeItem(this)">▶</span>';
+            $html .= '<button type="button" class="tree-toggle" aria-label="Toggle children" aria-expanded="false">▶</button>';
         } else {
             $html .= '<span class="tree-spacer"></span>';
         }

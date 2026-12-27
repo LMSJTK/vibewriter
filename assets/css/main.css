@@ -62,6 +62,10 @@ body {
 }
 
 /* Container */
+.backup-import { margin: 0 0 20px; }
+.backup-import summary { cursor: pointer; font-weight: 600; color: #4b4fa0; }
+.backup-import p { margin: 10px 0; }
+
 .container {
     max-width: 1400px;
     margin: 0 auto;

@@ -163,17 +163,9 @@ When user mentions a character:
 
 ## 🔧 Setup Instructions
 
-### 1. Apply Database Migration
+### 1. Prepare the character tables
 
-```bash
-mysql -u root -p vibewriter < database/migrations/001_enhance_characters.sql
-```
-
-Or via phpMyAdmin:
-1. Select vibewriter database
-2. Go to SQL tab
-3. Paste contents of `001_enhance_characters.sql`
-4. Execute
+New installations already include character profiles, images and dialogue history. For an existing installation, back up the database and run `php database/upgrade.php` from the application root. This also covers installations that already applied the original SQL migration.
 
 ### 2. Verify Tables Created
 
@@ -261,7 +253,7 @@ Track:
 
 ## 🧪 Testing Checklist
 
-- [ ] Apply database migration successfully
+- [ ] Verify the database upgrade and character page
 - [ ] Character table has new fields (speech_patterns, ai_generated, etc.)
 - [ ] Mention character in AI chat → character created
 - [ ] Add details → character updated

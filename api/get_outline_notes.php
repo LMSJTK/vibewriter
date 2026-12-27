@@ -4,7 +4,8 @@
  */
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/outline_notes.php';
+require_once __DIR__ . '/../includes/books.php';
+require_once __DIR__ . '/../includes/book_items.php';
 
 if (!isLoggedIn()) {
     jsonResponse(['success' => false, 'message' => 'Not authenticated'], 401);
@@ -15,13 +16,9 @@ if (!$bookId) {
     jsonResponse(['success' => false, 'message' => 'Missing book_id'], 400);
 }
 
-$outline = getBookOutlineNotes($bookId, getCurrentUserId());
-if ($outline === null) {
+if (!getBook($bookId, getCurrentUserId())) {
     jsonResponse(['success' => false, 'message' => 'Book not found'], 404);
 }
-
-jsonResponse([
-    'success' => true,
-    'outline' => $outline,
-]);
+$outline = readOutline($bookId);
+jsonResponse(['success' => true, 'outline' => $outline['content'], 'revision' => (int)$outline['revision']]);
 ?>

@@ -156,7 +156,7 @@ function getCurrentUserId() {
 
 // Helper function to sanitize output
 function h($string) {
-    return htmlspecialchars($string, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars($string ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
 // Helper function to redirect

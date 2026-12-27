@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS book_items (
     synopsis TEXT,
     content LONGTEXT,
     word_count INT DEFAULT 0,
+    revision INT UNSIGNED NOT NULL DEFAULT 0,
+    trash_root_id INT DEFAULT NULL,
+    trashed_at DATETIME DEFAULT NULL,
     position INT NOT NULL DEFAULT 0,
     status ENUM('to_do', 'in_progress', 'done', 'revised') DEFAULT 'to_do',
     label VARCHAR(50), -- For color coding (e.g., 'first_draft', 'revised', 'final')
@@ -51,6 +54,7 @@ CREATE TABLE IF NOT EXISTS book_items (
     FOREIGN KEY (parent_id) REFERENCES book_items(id) ON DELETE CASCADE,
     INDEX idx_book_id (book_id),
     INDEX idx_parent_id (parent_id),
+    INDEX idx_trash (book_id, trash_root_id),
     INDEX idx_position (position),
     INDEX idx_type (item_type)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -59,6 +63,7 @@ CREATE TABLE IF NOT EXISTS book_items (
 CREATE TABLE IF NOT EXISTS book_outline_notes (
     book_id INT PRIMARY KEY,
     outline_text LONGTEXT,
+    revision INT UNSIGNED NOT NULL DEFAULT 0,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
     INDEX idx_outline_book_id (book_id)
@@ -101,18 +106,57 @@ CREATE TABLE IF NOT EXISTS characters (
     gender VARCHAR(50),
     physical_description TEXT,
     personality TEXT,
+    speech_patterns TEXT,
+    voice_description TEXT,
+    dialogue_examples LONGTEXT,
     background TEXT,
     motivation TEXT,
     arc TEXT,
     relationships TEXT,
     notes TEXT,
+    ai_generated BOOLEAN DEFAULT FALSE,
+    ai_metadata JSON,
     profile_image VARCHAR(255),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
     INDEX idx_book_id (book_id),
-    INDEX idx_role (role)
+    INDEX idx_role (role),
+    INDEX idx_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Create character_images table for multiple generated images per character
+CREATE TABLE IF NOT EXISTS character_images (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    character_id INT NOT NULL,
+    file_path VARCHAR(255) NOT NULL,
+    prompt TEXT,
+    generation_params JSON,
+    is_primary BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE CASCADE,
+    INDEX idx_character_id (character_id),
+    INDEX idx_primary (is_primary)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Create character_dialogue_history table for chat-with-character sessions
+CREATE TABLE IF NOT EXISTS character_dialogues (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    character_id INT NOT NULL,
+    book_id INT NOT NULL,
+    user_id INT NOT NULL,
+    user_message TEXT NOT NULL,
+    character_response TEXT NOT NULL,
+    context TEXT COMMENT 'Scene or situation context for the dialogue',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE CASCADE,
+    FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_character_id (character_id),
+    INDEX idx_book_id (book_id),
+    INDEX idx_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 -- Locations/Settings table
 CREATE TABLE IF NOT EXISTS locations (
@@ -186,10 +230,23 @@ CREATE TABLE IF NOT EXISTS snapshots (
     item_id INT NOT NULL,
     title VARCHAR(255),
     content LONGTEXT NOT NULL,
+    synopsis TEXT DEFAULT NULL,
+    automatic BOOLEAN NOT NULL DEFAULT FALSE,
     snapshot_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (item_id) REFERENCES book_items(id) ON DELETE CASCADE,
     INDEX idx_item_id (item_id),
     INDEX idx_date (snapshot_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS outline_snapshots (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    book_id INT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    content LONGTEXT NOT NULL,
+    automatic BOOLEAN NOT NULL DEFAULT FALSE,
+    snapshot_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
+    INDEX idx_book_date (book_id, snapshot_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Writing goals and statistics

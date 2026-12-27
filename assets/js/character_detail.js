@@ -3,8 +3,8 @@
  * Handles editing, auto-save, tabs, and interactions
  */
 
-let autoSaveTimer;
-let hasUnsavedChanges = false;
+let characterQueue;
+let recentDialogues = [];
 const detailBookId = typeof window !== 'undefined' && typeof window.characterBookId !== 'undefined'
     ? window.characterBookId
     : (typeof window !== 'undefined' && typeof window.bookId !== 'undefined' ? window.bookId : null);
@@ -39,69 +39,31 @@ function initializeAutoSave() {
         'motivation', 'arc', 'relationships', 'notes'
     ];
 
-    fields.forEach(fieldId => {
-        const element = document.getElementById(fieldId);
-        if (element) {
-            element.addEventListener('input', function() {
-                hasUnsavedChanges = true;
-                showSavingIndicator();
-                clearTimeout(autoSaveTimer);
-                autoSaveTimer = setTimeout(saveCharacter, 2000); // Auto-save after 2 seconds
-            });
+    characterQueue = new WritingQueue({
+        revision: 0,
+        read() {
+            const data = Object.fromEntries(fields.map(id => [id, document.getElementById(id).value]));
+            if (!data.age) data.age = null;
+            return data;
+        },
+        send: data => writingPost('update_character', {
+            ...data, character_id: characterId, book_id: detailBookId
+        }),
+        status(state) {
+            if (state === 'saving') showSavingIndicator();
+            else if (state === 'error') showErrorIndicator();
+            else showSavedIndicator();
         }
     });
-
-    // Warn before leaving if unsaved changes
-    window.addEventListener('beforeunload', function(e) {
-        if (hasUnsavedChanges) {
-            e.preventDefault();
-            e.returnValue = '';
+    fields.forEach(id => {
+        document.getElementById(id)?.addEventListener('input', () => characterQueue.change());
+    });
+    window.addEventListener('beforeunload', event => {
+        if (characterQueue.dirty) {
+            event.preventDefault();
+            event.returnValue = '';
         }
     });
-}
-
-// Save Character
-async function saveCharacter() {
-    const data = {
-        book_id: detailBookId,
-        character_id: characterId,
-        age: document.getElementById('age').value || null,
-        gender: document.getElementById('gender').value,
-        role: document.getElementById('role').value,
-        physical_description: document.getElementById('physical_description').value,
-        personality: document.getElementById('personality').value,
-        speech_patterns: document.getElementById('speech_patterns').value,
-        voice_description: document.getElementById('voice_description').value,
-        dialogue_examples: document.getElementById('dialogue_examples').value,
-        background: document.getElementById('background').value,
-        motivation: document.getElementById('motivation').value,
-        arc: document.getElementById('arc').value,
-        relationships: document.getElementById('relationships').value,
-        notes: document.getElementById('notes').value
-    };
-
-    try {
-        const response = await fetch('api/update_character.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(data)
-        });
-
-        const result = await response.json();
-
-        if (result.success) {
-            hasUnsavedChanges = false;
-            showSavedIndicator();
-        } else {
-            showErrorIndicator();
-            console.error('Save failed:', result.message);
-        }
-    } catch (error) {
-        console.error('Save error:', error);
-        showErrorIndicator();
-    }
 }
 
 // Save Indicators
@@ -220,10 +182,7 @@ async function sendCharacterMessage() {
         if (result.success) {
             addCharacterMessageToChat(result.response);
 
-            // Reload dialogue history in the dialogue tab (if we're on it)
-            if (document.getElementById('tab-dialogue').classList.contains('active')) {
-                loadDialogueHistory();
-            }
+            loadDialogueHistory();
         } else {
             addCharacterMessageToChat('*[Error: ' + (result.message || 'Failed to get response') + ']*');
         }
@@ -330,10 +289,11 @@ async function loadDialogueHistory() {
     if (!container) return;
 
     try {
-        const response = await fetch(`api/get_character_dialogues.php?character_id=${characterId}`);
+        const response = await fetch(`api/get_character_dialogues.php?character_id=${characterId}&book_id=${detailBookId}`);
         const result = await response.json();
 
         if (result.success && result.dialogues && result.dialogues.length > 0) {
+            recentDialogues = result.dialogues;
             let html = '<div class="dialogues-list">';
 
             result.dialogues.forEach(dialogue => {
@@ -357,7 +317,7 @@ async function loadDialogueHistory() {
 
             html += '</div>';
             container.innerHTML = html;
-        } else {
+        } else if (!container.querySelector('.empty-state')) {
             container.innerHTML = '<p style="text-align: center; color: var(--text-muted);">No dialogue history yet.</p>';
         }
     } catch (error) {
@@ -366,10 +326,46 @@ async function loadDialogueHistory() {
     }
 }
 
-// Save Dialogue to Scene (placeholder)
-function saveDialogueToScene(dialogueId) {
-    alert('Save to scene feature coming soon! This will let you export good dialogue snippets directly into your manuscript.');
+async function saveDialogueToScene(dialogueId) {
+    const dialogue = recentDialogues.find(row => Number(row.id) === Number(dialogueId));
+    if (!dialogue) return;
+    const target = document.getElementById('dialogueTarget');
+    try {
+        const response = await fetch('api/get_book_items.php?book_id=' + detailBookId);
+        const result = await response.json();
+        if (!result.success) throw new Error(result.message);
+        target.replaceChildren(new Option('Choose a scene', ''));
+        for (const item of result.items.filter(item => item.item_type === 'scene')) {
+            const option = new Option(item.title + ' (#' + item.id + ')', item.id);
+            option.dataset.revision = item.revision;
+            target.add(option);
+        }
+        if (target.length === 1) return alert('Create a scene in the binder first.');
+        document.getElementById('dialoguePreview').value = dialogue.user_message + '\n' + dialogue.character_response;
+        document.getElementById('dialogueDialog').showModal();
+    } catch (error) {
+        alert(error.message);
+    }
 }
+
+document.getElementById('dialogueForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const option = document.getElementById('dialogueTarget').selectedOptions[0];
+    const button = event.currentTarget.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+        await writingPost('append_dialogue', {
+            book_id: detailBookId, item_id: option.value, revision: Number(option.dataset.revision),
+            text: document.getElementById('dialoguePreview').value
+        });
+        document.getElementById('dialogueDialog').close();
+        alert('Dialogue added. You can undo it from the scene’s version history.');
+    } catch (error) {
+        alert(error.message);
+    } finally {
+        button.disabled = false;
+    }
+});
 
 // Generate Character Image
 window.generateImage = async function() {

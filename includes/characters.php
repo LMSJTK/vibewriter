@@ -47,7 +47,7 @@ function createCharacter($bookId, $data) {
 
     $fields = [
         'name', 'role', 'age', 'gender', 'physical_description',
-        'personality', 'speech_patterns', 'voice_description',
+        'personality', 'speech_patterns', 'voice_description', 'dialogue_examples',
         'background', 'motivation', 'arc', 'relationships',
         'notes', 'ai_generated'
     ];
@@ -99,7 +99,7 @@ function updateCharacter($characterId, $bookId, $data) {
     ];
 
     foreach ($allowedFields as $field) {
-        if (isset($data[$field])) {
+        if (isset($data[$field]) || ($field === 'age' && array_key_exists('age', $data))) {
             $fields[] = "$field = ?";
             $values[] = $data[$field];
         }
@@ -129,9 +129,8 @@ function updateCharacter($characterId, $bookId, $data) {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($values);
 
-        $rowCount = $stmt->rowCount();
-        if ($rowCount === 0) {
-            return ['success' => false, 'message' => 'Character not found or no changes made'];
+        if ($stmt->rowCount() === 0 && !getCharacter($characterId, $bookId)) {
+            return ['success' => false, 'message' => 'Character not found'];
         }
 
         return ['success' => true];

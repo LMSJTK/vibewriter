@@ -140,7 +140,7 @@ function getBookStats($bookId) {
     $stmt = $pdo->prepare("
         SELECT SUM(word_count) as total_words
         FROM book_items
-        WHERE book_id = ? AND item_type IN ('scene', 'chapter')
+        WHERE book_id = ? AND trash_root_id IS NULL AND item_type IN ('scene', 'chapter')
     ");
     $stmt->execute([$bookId]);
     $wordCount = $stmt->fetch()['total_words'] ?? 0;
@@ -149,7 +149,7 @@ function getBookStats($bookId) {
     $stmt = $pdo->prepare("
         SELECT COUNT(*) as chapter_count
         FROM book_items
-        WHERE book_id = ? AND item_type = 'chapter'
+        WHERE book_id = ? AND trash_root_id IS NULL AND item_type = 'chapter'
     ");
     $stmt->execute([$bookId]);
     $chapterCount = $stmt->fetch()['chapter_count'] ?? 0;
@@ -158,7 +158,7 @@ function getBookStats($bookId) {
     $stmt = $pdo->prepare("
         SELECT COUNT(*) as scene_count
         FROM book_items
-        WHERE book_id = ? AND item_type = 'scene'
+        WHERE book_id = ? AND trash_root_id IS NULL AND item_type = 'scene'
     ");
     $stmt->execute([$bookId]);
     $sceneCount = $stmt->fetch()['scene_count'] ?? 0;
@@ -173,7 +173,7 @@ function getBookStats($bookId) {
     $characterCount = $stmt->fetch()['character_count'] ?? 0;
 
     return [
-        'word_count' => $wordCount,
+        'word_count' => (int)$wordCount,
         'chapter_count' => $chapterCount,
         'scene_count' => $sceneCount,
         'character_count' => $characterCount
