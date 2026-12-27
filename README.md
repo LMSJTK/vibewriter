@@ -11,8 +11,9 @@ VibeWriter is a comprehensive web-based application designed for authors who wan
 - Plan with a drag-and-drop corkboard, a sortable outliner, section details and independent outline notes.
 - Track characters, locations and open or resolved plot threads. Preview saved dialogue before appending it to a scene.
 - Compare and restore text versions, recover deleted sections, download a book backup and export a plain text or Markdown manuscript.
+- Brainstorm in named book and scene discussions, keep decisions in notes and review passage revisions side by side.
 
-The existing AI, voice, portrait and playlist integrations need separate service configuration. No API key is needed for drafting, planning, recovery or export. AI model selection and multi-turn conversation support are separate work. The chat sidebar can show past messages even when the model request only includes the latest turn.
+[Set up OpenAI for the writing assistant](#ai-configuration). Drafting, planning, recovery and export work without a provider. Character roleplay, voice, portraits and playlists have separate settings.
 
 ## Technology Stack
 
@@ -26,12 +27,14 @@ The existing AI, voice, portrait and playlist integrations need separate service
 
 ### Requirements
 
-- PHP 8.1 or higher with PDO MySQL. Use a maintained release. Enable cURL for external services.
+- PHP 8.1 or higher with PDO MySQL. Use a maintained release. Enable cURL for model requests and DOM and mbstring for passage revisions.
 - MySQL 5.7+ or MariaDB 10.2+
 - Web server (Apache, Nginx, or PHP built-in server)
 - Composer (optional, not currently required)
 
 ### Upgrade an existing installation
+
+Run this upgrade even if you installed manuscript recovery earlier. It adds `writing_threads` and `writing_turns` and keeps existing book chats in their original table.
 
 1. Back up the database and uploads. Pause writes, deploy the updated files together and keep your local database and provider settings.
 2. From the application root run `php database/upgrade.php` against your configured database **before opening the new editor**. The CLI script fills in missing tables, columns and indexes and can be rerun. Test it on a copy first. It works whether or not you previously applied the character migration. Do not reapply the old SQL migration.
@@ -92,12 +95,13 @@ Then update `config/database.php` with your credentials. Both the installer and 
 
 ### Using the AI Assistant
 
-1. Click "AI Assistant" in the top navigation
-2. Ask questions about your book:
-   - "Help me develop my protagonist's backstory"
-   - "Suggest a compelling opening scene"
-   - "What are some plot twists for a mystery novel?"
-3. The AI has context about your book and current scene
+1. Open a scene and choose **AI Assistant**. Start with **Brainstorm** and ask “Give me two ways to end this scene.” The first message names the discussion. Use **+ New** for a different direction.
+2. Reopen the scene, choose the discussion and ask “What would the second ending cost her?” VibeWriter saves complete exchanges under your account. **Older chats** opens the separate archive from earlier versions.
+3. Use **Keep in notes** to review and save a decision. Use **Notes & name** to edit the discussion name, style reminders and story facts. **What’s shared** previews the reference text and exchanges sent with the next message.
+4. Highlight a passage in a scene or chapter, choose **Suggest a revision** and describe the change. **Review revision** shows both versions. Close it to decide later, **Dismiss** it or **Ask for another pass** on that particular wording.
+5. Only **Approve & replace** updates the selected words. The replacement is plain text. Formatting inside the selection can change. **Version history → Before approved revision** restores the original. If the scene changed, reselect the current text and ask again.
+
+The assistant cannot directly edit your draft, binder, characters, locations or plot threads. Asking it to apply a change in a message has no effect on the manuscript. Your own typing still autosaves. [Read how context and approvals work](PERSISTENT_CONVERSATIONS.md).
 
 ### Organizing Your Work
 
@@ -130,9 +134,10 @@ Run `node --test tests/*.test.js` with Node 20+ for planning utilities, script c
 ```sh
 php database/upgrade.php
 php tests/manuscript.php
+php tests/discussions.php
 ```
 
-The integration test creates a temporary user and removes that user's data on completion. It covers old snapshots, revisions, metadata, nested deletion and recovery, export order, backup import and rollback.
+Both tests create and remove disposable users. The manuscript checks exercise recovery and export. The discussion checks use simulated replies to test context, scope, provider failures, stale tabs, explicit approval and the recovery snapshot. They make no provider requests.
 
 ## Project Structure
 
@@ -186,7 +191,8 @@ The application uses a comprehensive relational database structure:
 - **locations** - Settings and places
 - **plot_threads** - Story arcs and subplots
 - **research_items** - Reference materials
-- **ai_conversations** - Chat history
+- **ai_conversations** - Read-only archive of earlier book chats
+- **writing_threads** and **writing_turns** - Named discussions, notes, exchanges, suggestions and review state
 - **snapshots** - Version control
 - **writing_sessions** - Productivity tracking
 - **generated_media** - AI-generated images
@@ -214,7 +220,8 @@ The editor posts JSON with its session's `X-CSRF-Token` header for saves and rec
 - `POST /api/create_snapshot.php` - Create version snapshot
 - `POST /api/recovery.php` - List, preview and restore versions or recover trash
 - `GET /api/export.php` - Download a manuscript or book backup
-- `POST /api/ai_chat.php` - AI chat interaction
+- `POST /api/ai_chat.php` - Discussion management, context preview, text requests and dismissal
+- `POST /api/approve_revision.php` - Apply one pending suggestion to its original scene revision
 
 ## Configuration
 
@@ -229,7 +236,18 @@ define('DB_PASS', 'your_password');
 
 ### AI configuration
 
-Keep provider settings local to your installation. The bundled model names are historical defaults. Verify model availability and tool compatibility before enabling AI. Manuscript recovery works independently of these integrations.
+Set these environment variables for the **PHP web process**. Restart that process after changing its environment. VibeWriter reads the process environment directly and does not automatically load a `.env` file.
+
+| Variable | Use |
+| --- | --- |
+| `OPENAI_API_KEY` | A server-side [OpenAI project key](https://platform.openai.com/api-keys). Keep it out of browser code, prompts and the repository. |
+| `VIBEWRITER_OPENAI_MODEL` | Optional [Responses API](https://developers.openai.com/api/docs/guides/text) text model available to the project. New installations default to [gpt-5.4-mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini). |
+
+[API billing is separate from ChatGPT](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform). All writers with access to this instance use its server project. Limit access to intended writers and check project usage. The sidebar starts its own history and does not import ChatGPT chats or memory.
+
+An explicit `OPENAI_API_KEY` takes priority for the writing assistant only. Existing installations with `AI_PROVIDER` and `AI_API_KEY` configured in PHP can continue using their OpenAI or Anthropic provider for text-only scene chat. Set a supported model if the historical one is unavailable. Without a configured key, saved discussions and review remain available.
+
+For a first live check, use a disposable scene. Confirm the provider and model at the bottom of the sidebar, preview **What’s shared**, and try the two-ending example above.
 
 ## Development Roadmap
 

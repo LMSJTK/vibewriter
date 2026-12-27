@@ -1,5 +1,7 @@
 # AI Project Management Features - Implementation Summary
 
+> This is the historical implementation plan. The [current writing assistant](PERSISTENT_CONVERSATIONS.md) has no project-management tools. Its only manuscript change is a writer-approved passage replacement.
+
 **Date**: 2025-11-23
 **Status**: ✅ COMPLETED (Phase 1)
 

@@ -13,6 +13,7 @@ const detailBookId = typeof window !== 'undefined' && typeof window.characterBoo
 document.addEventListener('DOMContentLoaded', function() {
     initializeAutoSave();
     loadDialogueHistory();
+    if (new URLSearchParams(window.location.search).get('chat') === '1') chatWithCharacter();
 });
 
 // Tab Switching

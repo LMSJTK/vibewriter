@@ -59,7 +59,7 @@ class WritingQueue {
     }
 }
 
-async function writingPost(endpoint, payload) {
+async function writingPost(endpoint, payload, timeout = 30000) {
     let result;
     try {
         const response = await fetch('api/' + endpoint + '.php', {
@@ -69,7 +69,7 @@ async function writingPost(endpoint, payload) {
                 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
             },
             body: JSON.stringify(payload),
-            signal: typeof globalThis.AbortSignal?.timeout === 'function' ? AbortSignal.timeout(30000) : undefined
+            signal: typeof globalThis.AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeout) : undefined
         });
         result = await response.json();
     } catch (_) {

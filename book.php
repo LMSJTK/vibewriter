@@ -46,6 +46,7 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
     <link rel="stylesheet" href="assets/css/main.css">
     <link rel="stylesheet" href="assets/css/book.css">
     <link rel="stylesheet" href="assets/css/recovery.css">
+    <link rel="stylesheet" href="assets/css/discussions.css">
     <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
 </head>
 <body data-writer="<?php echo (int)$user['id']; ?>" class="book-page<?php echo $bookVibe ? ' vibe-themed' : ''; ?>">
@@ -59,7 +60,7 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
             </div>
         </div>
         <div class="navbar-right">
-            <button class="btn btn-sm" onclick="toggleAIChat()">💬 AI Assistant</button>
+            <button id="openDiscussion" class="btn btn-sm" aria-expanded="false" aria-controls="aiChatSidebar" onclick="toggleAIChat()">💬 AI Assistant</button>
             <button class="btn btn-sm" onclick="showCharactersPanel()">👥 Characters</button>
             <button class="btn btn-sm" onclick="navigateBook('locations.php?id=<?php echo (int)$bookId; ?>')">🗺️ Locations</button>
             <button class="btn btn-sm" onclick="navigateBook('plot_threads.php?id=<?php echo (int)$bookId; ?>')">🧵 Plot Threads</button>
@@ -339,63 +340,7 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
             <div class="planning-status" id="planningStatus" role="status" aria-live="polite"></div>
         </main>
 
-        <!-- Right Sidebar: AI Chat Assistant -->
-        <aside class="ai-chat-sidebar" id="aiChatSidebar">
-            <div class="ai-chat-header">
-                <h3>AI Assistant</h3>
-                <button class="close-btn" onclick="toggleAIChat()">×</button>
-            </div>
-
-            <div class="ai-chat-messages" id="aiChatMessages">
-                <div class="ai-message">
-                    <div class="ai-avatar">🤖</div>
-                    <div class="message-content">
-                        <p>Hello! I'm your AI writing assistant. I can help you with:</p>
-                        <ul>
-                            <li>Brainstorming plot ideas and story arcs</li>
-                            <li>Developing characters and their motivations</li>
-                            <li>Creating scene descriptions and dialogue</li>
-                            <li>Organizing your book structure</li>
-                            <li>Generating character images and visuals</li>
-                        </ul>
-                        <p>How can I help you with your book today?</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="ai-chat-input-area">
-                <div class="ai-chat-tools">
-                    <button type="button" class="btn btn-sm dictation-btn" data-target="aiChatInput" data-status-target="aiDictationStatus" data-status-idle="Tap the mic to speak">🎙️ Dictate</button>
-                    <button type="button" class="btn btn-sm ai-voice-toggle" id="aiVoiceToggle" aria-pressed="false" data-tts-mode="<?php echo h($aiVoiceConfig['mode']); ?>">
-                        <span class="icon" aria-hidden="true">🔈</span>
-                        <span class="label">Voice replies off</span>
-                    </button>
-                    <?php if (in_array($aiVoiceConfig['mode'], ['google', 'elevenlabs'], true) && !empty($aiVoiceConfig['voices'])): ?>
-                        <label for="aiVoiceSelect" class="sr-only">AI voice</label>
-                        <select id="aiVoiceSelect" class="ai-voice-select">
-                            <?php foreach ($aiVoiceConfig['voices'] as $voiceIndex => $voiceOption): ?>
-                                <option value="<?php echo h($voiceOption['id'] ?? $voiceOption['name']); ?>"
-                                    data-name="<?php echo h($voiceOption['name'] ?? ''); ?>"
-                                    data-language="<?php echo h($voiceOption['languageCode'] ?? ''); ?>"
-                                    data-model="<?php echo h($voiceOption['model'] ?? ''); ?>"
-                                    data-prompt="<?php echo h($voiceOption['prompt'] ?? ''); ?>"
-                                    data-audio="<?php echo h($voiceOption['audioEncoding'] ?? ''); ?>"
-                                    data-voice-id="<?php echo h($voiceOption['voiceId'] ?? ''); ?>"
-                                    data-output-format="<?php echo h($voiceOption['outputFormat'] ?? ''); ?>"
-                                    <?php echo $voiceIndex === 0 ? 'selected' : ''; ?>>
-                                    <?php echo h($voiceOption['label']); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    <?php endif; ?>
-                    <div class="ai-dictation-status" id="aiDictationStatus" data-default-text="Tap the mic to speak">Tap the mic to speak</div>
-                </div>
-                <div class="ai-chat-input-row">
-                    <textarea id="aiChatInput" placeholder="Ask me anything about your book..." rows="3"></textarea>
-                    <button type="button" class="btn btn-primary" onclick="sendAIMessage()">Send</button>
-                </div>
-            </div>
-        </aside>
+        <?php require __DIR__ . '/includes/discussion_panel.php'; ?>
     </div>
 
     <!-- New Item Modal -->
@@ -449,6 +394,7 @@ $currentMetadata = $currentItem ? getItemMetadata($currentItem['id']) : [];
     <script src="assets/js/writing.js"></script>
     <script src="assets/js/book.js"></script>
     <script src="assets/js/recovery.js"></script>
+    <script src="assets/js/discussions.js"></script>
 </body>
 </html>
 
