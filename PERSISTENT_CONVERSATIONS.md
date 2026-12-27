@@ -26,8 +26,10 @@ The server uses the [OpenAI Responses API](https://developers.openai.com/api/doc
 
 - **Brainstorm** saves completed exchanges. A natural-language request such as “Apply that now” cannot authorize a write. The assistant receives no tools.
 - **Suggest a revision** works on a selection in a scene or chapter using the rich-text editor. Select across ordinary paragraphs or work within one heading, list item or quotation. Start with a shorter selection if complex formatting prevents a safe match.
-- **Review revision** compares the selected passage with the proposed wording. Dismissal and asking for another pass leave the scene intact. An older pending alternative remains available until the draft changes.
-- **Approve & replace** submits the suggestion ID to a separate endpoint. The server checks the writer, book, section, thread version, pending status, scene revision, exact position and original text. Only the saved suggestion can be applied. Replacement text is plain prose. Formatting outside the selected words is retained.
+- **Review revision** shows up to 240 surrounding characters on either side. Use the picker to compare alternatives for the exact passage in the same draft and discussion. Dismiss one or all of those versions without touching the draft. You can still view a suggestion after the scene changes, but it can no longer be applied.
+- **Choose changes to use** appears when the versions have multiple separable changes. The comparison splits at matching paragraph breaks and ordinary sentence endings. It keeps a paragraph together when the number of sentences changes. Different paragraph counts, changed paragraph separators or more than 24 changes keep the entire proposal together. Read the preview before applying a change, especially around abbreviations and dialogue.
+- **Approve** submits the suggestion ID and selected change numbers to a separate endpoint. The server checks the writer, book, section, thread version, pending status, scene revision, exact position and original text. It rebuilds the change list from the saved proposal and applies the chosen parts from right to left. New words are plain text. Unchecked sentences and surrounding text keep their original formatting.
+- The discussion records the actual wording you approved. The original suggestion is still available for comparison. Later model requests include the accepted wording in the conversation history.
 - The replacement, word count, snapshot and approval status commit together. To undo, restore **Before approved revision** in **Version history**. The current version is saved before restoration.
 
 ## Storage and rollout
@@ -36,8 +38,8 @@ Run the [database upgrade and provider setup](README.md#upgrade-an-existing-inst
 
 The database holds names and notes in `writing_threads` and messages, passage references and review state in `writing_turns`. Moving a scene to Trash hides its threads. Restoring the scene brings them back, with a new scene revision. The earlier `ai_conversations` table is a read-only archive because those messages cannot reliably be assigned to individual scenes. The downloadable JSON book backup excludes conversations. Keep database backups to preserve them.
 
-If a request fails, the composer keeps the question. Use the refresh control to check the latest saved exchange before resending after a timeout. Concurrent replies cannot both advance the same thread version.
+If a request fails, the composer keeps the question. When available, session storage holds unsent questions by writer, book, section and discussion in that tab. Reloading never sends the question automatically. A changed draft requires a fresh passage selection. Use the refresh control to check the latest saved exchange before resending after a timeout. Concurrent replies cannot both advance the same thread version.
 
 ## Verification
 
-The [test commands](README.md#test-the-writing-workflow) use a disposable database and simulated provider replies. To check a configured model, start a sample scene, ask for two endings, reload and ask what changes in the second ending. Check that the answer refers to the right option. Request two versions of one sentence, approve one and restore the snapshot. Verify the original wording and the surrounding paragraphs.
+The [test commands](README.md#test-the-writing-workflow) use a disposable database and simulated provider replies. The [practice book and prompts](examples/README.md) support a separate comparison with ChatGPT once a live model is configured.

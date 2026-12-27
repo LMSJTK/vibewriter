@@ -99,9 +99,12 @@ Then update `config/database.php` with your credentials. Both the installer and 
 2. Reopen the scene, choose the discussion and ask “What would the second ending cost her?” VibeWriter saves complete exchanges under your account. **Older chats** opens the separate archive from earlier versions.
 3. Use **Keep in notes** to review and save a decision. Use **Notes & name** to edit the discussion name, style reminders and story facts. **What’s shared** previews the reference text and exchanges sent with the next message.
 4. Highlight a passage in a scene or chapter, choose **Suggest a revision** and describe the change. **Review revision** shows both versions. Close it to decide later, **Dismiss** it or **Ask for another pass** on that particular wording.
-5. Only **Approve & replace** updates the selected words. The replacement is plain text. Formatting inside the selection can change. **Version history → Before approved revision** restores the original. If the scene changed, reselect the current text and ask again.
+5. Compare versions of the same passage in the review window. When the alternatives have matching sentence boundaries, uncheck any edits you want to leave out. **After approval** previews exactly which words will change. **Dismiss all versions** sets aside the pending alternatives for that passage in this discussion.
+6. Only the **Approve** button updates the manuscript. Changed words use plain text. Unchecked sentences keep their formatting. **Version history → Before approved revision** restores the original in one step. If the scene changed, reselect the current text and ask again.
 
-The assistant cannot directly edit your draft, binder, characters, locations or plot threads. Asking it to apply a change in a message has no effect on the manuscript. Your own typing still autosaves. [Read how context and approvals work](PERSISTENT_CONVERSATIONS.md).
+Try the [five-sentence writing trial](examples/README.md). **My Books → Restore a backup** opens the [practice book](examples/ferry-ticket.json) as an independent copy. It includes a scene and a note with the prompts.
+
+The assistant cannot directly edit your draft, binder, characters, locations or plot threads. Asking it to apply a change in a message has no effect on the manuscript. Your own typing still autosaves. Unsent questions can survive a refresh in the same tab when session storage is available. [Read how context and approvals work](PERSISTENT_CONVERSATIONS.md).
 
 ### Organizing Your Work
 
@@ -221,7 +224,7 @@ The editor posts JSON with its session's `X-CSRF-Token` header for saves and rec
 - `POST /api/recovery.php` - List, preview and restore versions or recover trash
 - `GET /api/export.php` - Download a manuscript or book backup
 - `POST /api/ai_chat.php` - Discussion management, context preview, text requests and dismissal
-- `POST /api/approve_revision.php` - Apply one pending suggestion to its original scene revision
+- `POST /api/approve_revision.php` - Apply selected changes from one pending suggestion to its original scene revision
 
 ## Configuration
 

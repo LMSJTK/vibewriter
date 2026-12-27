@@ -1,0 +1,45 @@
+{
+  "format": "vibewriter-book-v1",
+  "book": {
+    "title": "The Last Ferry",
+    "description": "A five-sentence practice scene for brainstorming, reviewing a revision and restoring the original.",
+    "genre": "Mystery",
+    "target_word_count": 0,
+    "status": "drafting"
+  },
+  "book_items": [
+    {
+      "id": 1,
+      "parent_id": null,
+      "item_type": "scene",
+      "title": "The ticket",
+      "synopsis": "",
+      "content": "<p>I was halfway through counting the till when I found a ferry ticket folded under the twenties. My brother used to fold them like that, into little boats. I flattened the paper against the counter. The ink on the date was still wet. Outside, the last ferry was pulling away.</p>",
+      "position": 0,
+      "status": "in_progress",
+      "label": null,
+      "trash_root_id": null,
+      "trashed_at": null
+    },
+    {
+      "id": 2,
+      "parent_id": null,
+      "item_type": "note",
+      "title": "Trial prompts",
+      "synopsis": "",
+      "content": "<p>Use these prompts in the discussion for The ticket. Select the middle three sentences before requesting a revision.</p><p><strong>1. Brainstorm without committing</strong></p><p>Give me two different reasons why the ticket is in the till. Give each a distinctive clue. Keep both ideas in this chat and leave the manuscript and story notes alone.</p><p><strong>2. Close and reopen the same conversation</strong></p><p>Let’s go with your second idea. Remind me what the clue was and how it points to that explanation. Don’t change the draft yet.</p><p><strong>3. Ask for a small change</strong></p><p>Show me a revision of just the middle three sentences using that clue. Keep the first-person voice and leave the mystery open. Let me see the proposal before changing anything.</p><p><strong>4. Refine the proposal</strong></p><p>Make that clue subtler. Use fewer words. Show the five sentences beside the original, keeping the first and last exactly as written.</p>",
+      "position": 1,
+      "status": "in_progress",
+      "label": null,
+      "trash_root_id": null,
+      "trashed_at": null
+    }
+  ],
+  "item_metadata": [],
+  "snapshots": [],
+  "book_outline_notes": [],
+  "outline_snapshots": [],
+  "characters": [],
+  "locations": [],
+  "plot_threads": []
+}

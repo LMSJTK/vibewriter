@@ -73,7 +73,7 @@ try {
     verifyDiscussion($captured[0]['role'] === 'user' && $captured[1]['role'] === 'assistant'
         && $captured[1]['content'] === 'Try a lantern or a bell.' && str_contains($captured[2]['content'], 'Use the second.'), 'follow-up includes previous user and assistant turns');
     $data['version']++;
-    $apply = ['turn_id' => $chat['turn_id'], 'approve' => true];
+    $apply = ['turn_id' => $chat['turn_id'], 'approve' => true, 'parts' => [0]];
     refused(fn() => approveRevision($book, $writer, $item, $apply + $data), 409, 'normal chat never applicable');
     $data += ['mode' => 'propose', 'passage' => 'Go.', 'passage_start' => mb_strlen('🌊 Café & fog. Go. ', 'UTF-8')];
     refused(fn() => sendDiscussion($book, $writer, $item, ['passage_start'=>0] + $data, $intercept), 409, 'wrong passage');
@@ -131,6 +131,62 @@ try {
     };
     refused(fn() => sendDiscussion($book, $writer, null, $generalData, $delayed), 409, 'late reply after another tab sent a message');
     verifyDiscussion(count(discussionTurns($general)['turns']) === 2, 'each committed question has one reply');
+
+    // The trial scene has fixed bookends. Keep the italic first sentence
+    // inside the selection and accept only the two changes after it.
+    $before = 'I counted the till. ';
+    $original = 'It was folded. I flattened it. The ink was wet.';
+    $after = ' Outside, the last ferry was pulling away.';
+    $markup = '<p>' . $before . '<em>It was folded.</em> I flattened it. The ink was wet.' . $after . '</p>';
+    $trial = createBookItem($book, null, 'scene', 'Ferry ticket', '', $markup)['item_id'];
+    $trialThread = discussionChange($book, $writer, $trial, $input)['id'];
+    $request = ['mode'=>'propose', 'message'=>'Hint at the origin.', 'thread_id'=>$trialThread, 'version'=>0,
+        'revision'=>0, 'passage'=>$original, 'passage_start'=>strlen($before)];
+    $one = sendDiscussion($book, $writer, $trial, $request, fn() => 'It had a crease. I smoothed the fold. Blue stained my thumb.');
+    $request['version']++;
+    $two = sendDiscussion($book, $writer, $trial, $request, fn() => 'My hands shook. I read the date. It ran.');
+    $request['version']++;
+    $review = reviewSuggestion($book, $trial, $trialThread, $one['turn_id']);
+    verifyDiscussion(count($review['alternatives']) === 2 && $review['before'] === $before && $review['after'] === $after,
+        'compare only alternatives for the selected passage with original bookends');
+    verifyDiscussion(array_column($review['parts'], 'index') === [0,null,1,null,2], 'sentence choices keep exact separators');
+    $decision = ['approve'=>true, 'turn_id'=>$one['turn_id']] + $request;
+    foreach ([[], [1,1], ['2'], [3], [-1]] as $invalid) {
+        refused(fn() => approveRevision($book, $writer, $trial, ['parts'=>$invalid] + $decision), 400, 'reject invalid change selection ' . json_encode($invalid));
+    }
+    verifyDiscussion(!versionHistory($book, $trial) && checkedItem($book, $trial)['content'] === $markup,
+        'invalid approval leaves no snapshot or edit');
+    $ok = approveRevision($book, $writer, $trial, ['parts'=>[1,2]] + $decision);
+    $applied = 'It was folded. I smoothed the fold. Blue stained my thumb.';
+    verifyDiscussion($ok['success'] && checkedItem($book, $trial)['content'] ===
+        '<p>' . $before . '<em>It was folded.</em> I smoothed the fold. Blue stained my thumb.' . $after . '</p>',
+        'multiple changes in one approval retain unchosen words and emphasis');
+    $saved = discussionTurns($trialThread)['turns'];
+    verifyDiscussion($saved[0]['applied_text'] === $applied && str_contains(discussionHistory($saved)[1]['content'], $applied),
+        'the model sees the actual accepted wording');
+    verifyDiscussion(reviewSuggestion($book, $trial, $trialThread, $two['turn_id'])['stale'], 'sibling suggestion is stale after approval');
+    verifyDiscussion(count(versionHistory($book, $trial)) === 1 &&
+        restoreSnapshot($book, $trial, 1, $ok['snapshot_id'])['success'] && checkedItem($book, $trial)['content'] === $markup,
+        'one restore undoes all chosen changes');
+    $request['version']++;
+    $request['revision'] = 2;
+    $three = sendDiscussion($book, $writer, $trial, $request, fn() => 'A single changed sentence.');
+    $request['version']++;
+    sendDiscussion($book, $writer, $trial, $request, fn() => 'A different length.');
+    $request['version']++;
+    $different = ['passage'=>'I counted', 'passage_start'=>0] + $request;
+    sendDiscussion($book, $writer, $trial, $different, fn() => 'I checked');
+    $request['version']++;
+    $merged = reviewSuggestion($book, $trial, $trialThread, $three['turn_id']);
+    verifyDiscussion(count($merged['parts']) === 1 && count($merged['alternatives']) === 2, 'group merged sentences and separate other passages');
+    $result = discussionChange($book, $writer, $trial, ['action'=>'dismiss_all','turn_id'=>$three['turn_id']] + $request);
+    verifyDiscussion($result['success'] && array_column(discussionTurns($trialThread)['turns'], 'status') ===
+        ['applied','pending','dismissed','dismissed','pending'] && checkedItem($book, $trial)['content'] === $markup,
+        'dismiss alternatives only for the same passage and revision');
+    $multi = ['passage'=>"The room was dark.\n\nShe paused.\nHe watched.",'reply'=>"Moonlight.\n\nShe paused.\nHe left.",
+        'passage_start'=>0];
+    [$kept] = applyRevisionParts('<p>The room was dark.</p><p><br></p><p>She paused.</p><p>He watched.</p>', $multi, [1]);
+    verifyDiscussion($kept === '<p>The room was dark.</p><p><br></p><p>She paused.</p><p>He left.</p>', 'select a single paragraph and preserve blank lines');
 } finally {
     $pdo->prepare('DELETE FROM users WHERE id = ? AND username = ?')->execute([$writer, $tag]);
 }

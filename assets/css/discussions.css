@@ -72,8 +72,31 @@
 #discussionPassage button { font-size: 18px; }
 #discussionPreviewBody pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f7fb; border-radius: 10px; padding: 16px; font: 15px/1.6 Georgia, serif; margin: 12px 0 20px; }
 #revisionReview .dialog-row { justify-content: flex-end; flex-wrap: wrap; }
+#revisionReview [hidden] { display: none; }
+#revisionReview { width: min(960px, 95vw); }
+#revisionReview .dialog-row { gap: 8px; }
+#revisionReview .dialog-row button { padding: 10px 13px; }
 #revisionDismiss { margin-right: auto; }
-#revisionDraft { background: #f1f8f3; }
+#revisionReview .version-pair pre { height: clamp(145px, 29vh, 340px); border-radius: 7px; }
+#revisionDraft { background: #f5f8f6; }
+#revisionReview .revision-context { color: #667487; }
+#revisionOriginal mark, #revisionDraft mark { color: inherit; padding: 2px 0; background: #ffe5d2; }
+#revisionDraft mark { background: #c8eed8; }
+#revisionParts { margin-top: 15px; border: 0; min-width: 0; }
+#revisionParts legend { font-size: 14px; font-weight: 600; padding: 0; margin-bottom: 5px; }
+#revisionChecks { display: grid; gap: 5px; max-height: 18vh; overflow-y: auto; }
+#revisionChecks label {
+    display: flex; align-items: center; min-width: 0; gap: 10px; cursor: pointer;
+    font-size: 14px; border: 1px solid #dce2ef; padding: 8px 12px; border-radius: 7px; margin: 0;
+}
+#revisionChecks label:has(:checked) { border-color: #c3bcfa; background: #f6f5ff; }
+#revisionChecks input { width: 16px; height: 16px; margin: 0; flex: 0 0 auto; accent-color: #5747af; }
+#revisionChecks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media(max-width: 620px) {
+    #revisionReview .version-pair pre { height: 17vh; }
+    #revisionReview .dialog-row { justify-content: space-between; }
+    #revisionReview .dialog-row button { font-size: 13px; padding: 9px; }
+}
 body:has(#aiChatSidebar.active) .mini-vibe-controls { display: none; }
 @media(max-width: 1024px) {
     #aiChatSidebar.active {
