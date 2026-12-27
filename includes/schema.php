@@ -18,6 +18,7 @@ function installWritingSchema(PDO $pdo): void {
             'trashed_at' => 'DATETIME DEFAULT NULL',
         ],
         'book_outline_notes' => ['revision' => 'INT UNSIGNED NOT NULL DEFAULT 0'],
+        'writing_turns' => ['applied_text' => 'MEDIUMTEXT DEFAULT NULL'],
         'snapshots' => [
             'synopsis' => 'TEXT DEFAULT NULL',
             'automatic' => 'BOOLEAN NOT NULL DEFAULT FALSE',

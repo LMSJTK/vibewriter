@@ -3,6 +3,7 @@ require_once __DIR__ . '/books.php';
 require_once __DIR__ . '/book_items.php';
 require_once __DIR__ . '/discussion_model.php';
 require_once __DIR__ . '/passage.php';
+require_once __DIR__ . '/revision_review.php';
 
 function discussionThreads(int $book, int $writer): array {
     $stmt = getDBConnection()->prepare("SELECT t.id, t.item_id, t.title, b.title AS section
@@ -27,7 +28,7 @@ function discussionThread(int $book, int $writer, ?int $item, int $id, ?int $ver
 }
 
 function discussionTurns(int $id, int $before = 0): array {
-    $stmt = getDBConnection()->prepare("SELECT id, prompt, reply, passage, passage_start, revision, status, model, created_at
+    $stmt = getDBConnection()->prepare("SELECT id, prompt, reply, applied_text, passage, passage_start, revision, status, model, created_at
         FROM writing_turns WHERE thread_id = ? AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT 31");
     $stmt->execute([$id, $before, $before]);
     $rows = $stmt->fetchAll();
@@ -42,7 +43,7 @@ function discussionHistory(array $turns): array {
     foreach (array_reverse(array_slice($turns, -16)) as $turn) {
         $user = $turn['prompt'];
         if ($turn['passage'] !== null) $user .= "\nPassage discussed then\n" . $turn['passage'];
-        $reply = $turn['reply'];
+        $reply = $turn['applied_text'] ?? $turn['reply'];
         if ($turn['status'] !== 'chat') $reply = "[Suggested revision, " . $turn['status'] . "]\n" . $reply;
         $bytes += strlen($user) + strlen($reply);
         if ($bytes > 96000) break;
@@ -119,9 +120,12 @@ function discussionChange(int $book, int $writer, ?int $item, array $data): arra
         if ($action === 'edit') {
             $pdo->prepare('UPDATE writing_threads SET title = ?, notes = ?, version = version + 1 WHERE id = ?')
                 ->execute([$title, $notes, $id]);
-        } elseif ($action === 'dismiss') {
-            $stmt = $pdo->prepare("UPDATE writing_turns SET status = 'dismissed' WHERE thread_id = ? AND id = ? AND status = 'pending'");
-            $stmt->execute([$id, $data['turn_id']]);
+        } elseif ($action === 'dismiss' || $action === 'dismiss_all') {
+            $target = pendingSuggestion($id, $data['turn_id']);
+            $ids = $action === 'dismiss_all' ? array_column(passageAlternatives($target), 'id') : [$target['id']];
+            $marks = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $pdo->prepare("UPDATE writing_turns SET status = 'dismissed' WHERE thread_id = ? AND id IN ($marks) AND status = 'pending'");
+            $stmt->execute([$id, ...$ids]);
             if (!$stmt->rowCount()) throw new DomainException('This suggestion is no longer pending.', 409);
             $pdo->prepare('UPDATE writing_threads SET version = version + 1 WHERE id = ?')->execute([$id]);
         } else {

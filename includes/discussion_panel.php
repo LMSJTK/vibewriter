@@ -1,7 +1,7 @@
 <?php
 $canRevise = in_array($currentItem['item_type'] ?? '', ['chapter','scene'], true);
 ?>
-<aside class="ai-chat-sidebar" id="aiChatSidebar" aria-label="Writing assistant"
+<aside class="ai-chat-sidebar" id="aiChatSidebar" aria-label="Writing assistant" data-writer="<?php echo (int)$user['id']; ?>"
     data-section="<?php echo (int)($currentItem['id'] ?? 0); ?>">
     <div class="ai-chat-header">
         <div>
@@ -101,14 +101,22 @@ $canRevise = in_array($currentItem['item_type'] ?? '', ['chapter','scene'], true
         <h2 id="revisionTitle">Review the passage</h2>
         <form method="dialog"><button class="close-btn" aria-label="Close without applying">×</button></form>
     </div>
+    <label id="revisionAlternatives">Compare versions of this passage
+        <select id="revisionChoice" aria-label="Suggestion to review"></select>
+    </label>
     <div class="version-pair">
         <div><h3>Original</h3><pre id="revisionOriginal"></pre></div>
-        <div><h3>Suggestion</h3><pre id="revisionDraft"></pre></div>
+        <div><h3>After approval</h3><pre id="revisionDraft"></pre></div>
     </div>
+    <fieldset id="revisionParts">
+        <legend>Choose changes to use</legend>
+        <div id="revisionChecks"></div>
+    </fieldset>
     <p id="revisionInfo"></p>
     <p role="status"></p>
     <div class="dialog-row">
         <button class="btn" id="revisionDismiss">Dismiss</button>
+        <button class="btn" id="revisionDismissAll">Dismiss all versions</button>
         <button class="btn" id="revisionRefine">Ask for another pass</button>
         <button class="btn btn-primary" id="revisionApply">Approve &amp; replace</button>
     </div>

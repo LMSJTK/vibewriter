@@ -28,6 +28,41 @@ document.addEventListener('DOMContentLoaded', () => {
     const quill = richTextEditors.content?.quill;
     const canRevise = !!el('discussionPropose');
     let state, selection = null, mode = 'chat', busy = false, creating = false, reviewing = null;
+    let comparison;
+
+    // A failed send should survive a reload without posting the same question
+    // again. Keep drafts in this tab only, separated by writer and discussion.
+    function draftKey() {
+        return ['vibewriter', sidebar.dataset.writer, bookId, section || 'book', 'chat', state?.thread?.id || 'new'].join('/');
+    }
+
+    function saveQuestion() {
+        try {
+            if (!input.value.trim()) sessionStorage.removeItem(draftKey());
+            else sessionStorage.setItem(draftKey(), JSON.stringify({
+                message: input.value, selection, mode, revision: sceneQueue?.revision,
+                last: state?.turns.at(-1)?.id || 0
+            }));
+            return true;
+        } catch (_) { return false; }
+    }
+
+    function loadQuestion() {
+        let draft;
+        try { draft = JSON.parse(sessionStorage.getItem(draftKey())); } catch (_) {}
+        if (typeof draft?.message !== 'string') return;
+        if (state.turns.some(t => t.id > draft.last && t.prompt === draft.message.trim())) {
+            // The server may have saved the reply just before a timeout.
+            input.value = '';
+            saveQuestion();
+            return;
+        }
+        input.value = draft.message;
+        if (canRevise) {
+            selection = !sceneQueue?.dirty && draft.revision === sceneQueue?.revision ? draft.selection : null;
+            setMode(draft.mode === 'propose' ? 'propose' : 'chat');
+        }
+    }
 
     function node(tag, text, css) {
         const element = document.createElement(tag);
@@ -61,9 +96,12 @@ document.addEventListener('DOMContentLoaded', () => {
             .forEach(b => { b.disabled = busy; });
         settings.querySelector('button[type=submit]').disabled = busy;
         if (review.open) {
-            const stale = reviewing.revision !== sceneQueue?.revision || sceneQueue?.dirty;
-            el('revisionApply').disabled = el('revisionRefine').disabled = busy || stale;
-            el('revisionDismiss').disabled = busy;
+            const stale = comparison.stale || reviewing.revision !== sceneQueue?.revision || sceneQueue?.dirty;
+            el('revisionRefine').disabled = busy || stale;
+            el('revisionApply').disabled = busy || stale || selectedChanges().length === 0;
+            el('revisionParts').disabled = busy || stale;
+            el('revisionDismiss').disabled = el('revisionDismissAll').disabled = busy;
+            el('revisionChoice').disabled = busy;
             review.querySelector('.close-btn').disabled = busy;
         }
     }
@@ -96,9 +134,18 @@ document.addEventListener('DOMContentLoaded', () => {
         history.replaceState(null, '', url);
     }
 
-    function showState(next) {
-        if (state?.thread?.id !== next.thread?.id && selection?.refine_id) setSelection(null);
+    function showState(next, moveDraft = false) {
+        const switching = !state || state.thread?.id !== next.thread?.id;
+        if (moveDraft) {
+            try { sessionStorage.removeItem(draftKey()); } catch (_) {}
+        } else if (switching && state) {
+            input.value = '';
+            selection = null;
+            setMode('chat');
+        }
         state = next;
+        if (moveDraft) saveQuestion();
+        else if (switching) loadQuestion();
         select.replaceChildren();
         if (!state.thread) select.add(new Option('Start a discussion', ''));
         const others = document.createElement('optgroup');
@@ -137,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const id = select.value;
         const choice = state.threads.find(t => String(t.id) === id);
         select.value = state.thread?.id || '';
-        if (input.value.trim() && !confirm('Leave this unsent message and switch discussions?')) return;
+        if (!saveQuestion() && input.value.trim() && !confirm('Tab storage is unavailable. Leave this unsent message?')) return;
         if (id === 'book' || choice?.item_id !== section) {
             const url = new URL('book.php', location.href);
             url.searchParams.set('id', bookId);
@@ -145,8 +192,6 @@ document.addEventListener('DOMContentLoaded', () => {
             url.searchParams.set('discussion', choice?.id || 'latest');
             navigateBook(url.href);
         } else {
-            input.value = '';
-            setMode('chat');
             load(choice.id);
         }
     };
@@ -178,6 +223,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ]) empty.append(button(prompt, () => {
                 setMode('chat');
                 input.value = prompt;
+                saveQuestion();
                 input.focus();
                 controls();
             }, 'discussion-prompt'));
@@ -191,11 +237,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 user.append(excerpt);
             }
             const labels = { chat: 'Writing partner', pending: 'Suggested revision', applied: 'Revision approved', dismissed: 'Suggestion dismissed' };
-            const reply = messageBlock(labels[turn.status], turn.reply);
+            const reply = messageBlock(labels[turn.status], turn.applied_text ?? turn.reply);
+            if (turn.applied_text != null && turn.applied_text !== turn.reply) {
+                const proposed = node('details', '');
+                proposed.append(node('summary', 'See the full suggestion'), node('div', turn.reply, 'discussion-text'));
+                reply.append(proposed);
+            }
             reply.title = turn.model + ' · ' + turn.created_at + ' UTC';
             const actions = node('div', '', 'discussion-actions');
             if (turn.status === 'pending') {
-                actions.append(button('Review revision', () => showReview(turn), 'btn btn-sm btn-primary'));
+                actions.append(button('Review revision', () => showReview(turn.id), 'btn btn-sm btn-primary'));
             }
             if (turn.status === 'chat') actions.append(button('Keep in notes', () => openSettings(false, turn.reply)));
             if (actions.childElementCount) reply.append(actions);
@@ -221,7 +272,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const result = await post(creating ? 'create' : 'edit', {
                 title: el('discussionTitle').value, notes: el('discussionNotes').value
             });
-            showState(result);
+            showState(result, creating && !state.thread);
             settings.close();
             input.focus();
         });
@@ -243,6 +294,7 @@ document.addEventListener('DOMContentLoaded', () => {
             (quill ? 'Highlight text in the scene to suggest a revision.' : 'Load the rich-text editor to select a passage.');
         label.title = label.textContent;
         target.querySelector('button').hidden = !selection;
+        if (!busy && state && input.value.trim()) saveQuestion();
         controls();
     }
     function setSelection(next) {
@@ -307,11 +359,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const current = await currentDraft();
             if (!state.thread) {
                 const title = Array.from(message.replace(/\s+/g, ' ')).slice(0, 64).join('');
-                showState(await post('create', { title, notes: '' }));
+                showState(await post('create', { title, notes: '' }), true);
             }
+            saveQuestion();
             const result = await post('send', { ...current, message, mode });
             const turn = result.turns.find(row => row.id === result.turn_id);
             input.value = '';
+            saveQuestion();
             showState(result);
             setMode('chat');
             if (sidebar.classList.contains('active') && turn) {
@@ -321,7 +375,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }, mode === 'chat' ? 'Thinking through your idea…' : 'Drafting a suggestion…');
     }
     submit.onclick = send;
-    input.addEventListener('input', controls);
+    input.addEventListener('input', () => { saveQuestion(); controls(); });
     input.addEventListener('keydown', event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
             event.preventDefault();
@@ -329,22 +383,93 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    function showReview(turn) {
-        reviewing = turn;
-        el('revisionOriginal').textContent = turn.passage;
-        el('revisionDraft').textContent = turn.reply;
-        review.querySelector('[role=status]').textContent = '';
-        el('revisionInfo').textContent = turn.revision !== sceneQueue?.revision || sceneQueue?.dirty
-            ? 'The draft has changed. Select the current text and ask for a new revision.'
-            : 'Approval replaces only the selected words with plain text. You can undo it from Version history.';
-        review.showModal();
+    function selectedChanges() {
+        return Array.from(el('revisionChecks').querySelectorAll('input:checked'), input => Number(input.value));
+    }
+
+    function paintComparison() {
+        const chosen = selectedChanges();
+        const left = el('revisionOriginal'), right = el('revisionDraft');
+        const positions = [left.scrollTop, right.scrollTop];
+        for (const pane of [left, right]) {
+            pane.replaceChildren(node('span', comparison.before, 'revision-context'));
+            for (const part of comparison.parts) {
+                const use = chosen.includes(part.index);
+                const text = pane === right && use ? part.suggestion : part.original;
+                const span = node(use ? 'mark' : 'span', text);
+                if (part.index !== null) {
+                    span.dataset.change = part.index;
+                    span.title = 'Change ' + (part.index + 1);
+                }
+                pane.append(span);
+            }
+            pane.append(node('span', comparison.after, 'revision-context'));
+            pane.scrollTop = positions[pane === left ? 0 : 1];
+        }
+        const many = el('revisionChecks').children.length > 1;
+        el('revisionApply').textContent = many ? 'Approve ' + chosen.length + (chosen.length === 1 ? ' change' : ' changes') : 'Approve & replace';
         controls();
     }
+
+    function showReview(id) {
+        return run(async () => {
+            const result = await post('review', { turn_id: id });
+            comparison = result;
+            reviewing = result.turn;
+            const picker = el('revisionChoice');
+            picker.replaceChildren();
+            result.alternatives.forEach((option, i) => picker.add(new Option((i + 1) + ' · ' + option.prompt, option.id)));
+            picker.value = String(id);
+            el('revisionAlternatives').hidden = el('revisionDismissAll').hidden = result.alternatives.length < 2;
+            const changes = el('revisionChecks');
+            changes.replaceChildren();
+            for (const part of result.parts) {
+                if (part.index === null) continue;
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.checked = true;
+                box.value = part.index;
+                const label = node('label', '');
+                const text = part.suggestion;
+                label.append(box, node('span', (part.index + 1) + ' · ' + text));
+                label.title = text;
+                changes.append(label);
+            }
+            el('revisionParts').hidden = changes.children.length < 2;
+            review.querySelector('[role=status]').textContent = '';
+            const stale = result.stale || reviewing.revision !== sceneQueue?.revision || sceneQueue?.dirty;
+            el('revisionInfo').textContent = stale
+                ? 'The draft has changed. Select the current text and ask for a new revision.'
+                : 'Only highlighted text will be replaced. New words use plain text. Undo from Version history.';
+            el('revisionOriginal').scrollTop = el('revisionDraft').scrollTop = 0;
+            paintComparison();
+            if (!review.open) review.showModal();
+        }, 'Preparing comparison…');
+    }
+    el('revisionChoice').onchange = event => {
+        const chosen = Number(event.target.value);
+        event.target.value = String(reviewing.id);
+        showReview(chosen);
+    };
+    el('revisionChecks').onchange = event => {
+        paintComparison();
+        for (const pane of [el('revisionOriginal'), el('revisionDraft')]) {
+            const target = pane.querySelector('[data-change="' + event.target.value + '"]');
+            target?.scrollIntoView({ block: 'nearest' });
+        }
+    };
     review.oncancel = event => { if (busy) event.preventDefault(); };
     el('revisionDismiss').onclick = () => run(async () => {
         showState(await post('dismiss', { turn_id: reviewing.id }));
         review.close();
     });
+    el('revisionDismissAll').onclick = () => {
+        if (!confirm('Dismiss all pending versions of this passage in this discussion? Your draft will stay as written.')) return;
+        run(async () => {
+            showState(await post('dismiss_all', { turn_id: reviewing.id }));
+            review.close();
+        });
+    };
     el('revisionRefine').onclick = () => {
         selection = { passage: reviewing.passage, passage_start: reviewing.passage_start, refine_id: reviewing.id };
         setMode('propose');
@@ -357,7 +482,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         await writingPost('approve_revision', {
             ...scope, thread_id: state.thread.id, version: state.thread.version, turn_id: reviewing.id,
-            revision: reviewing.revision, approve: true
+            revision: reviewing.revision, approve: true, parts: selectedChanges()
         });
         // The modal blocks editing through the commit. Reload the new revision,
         // Quill undo stack, planning data and counts together, reopening this chat.

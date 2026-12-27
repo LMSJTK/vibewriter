@@ -25,9 +25,16 @@ try {
         $input = discussionInput($book, $writer, $item, $data);
         jsonResponse(['success' => true, 'context' => $input['context'], 'history' => $input['history']]);
     }
-    if ($action === 'dismiss' && !is_int($data['turn_id'] ?? null)) writingError('Choose a suggestion.');
+    if (in_array($action, ['review','dismiss','dismiss_all'], true) && !is_int($data['turn_id'] ?? null)) {
+        writingError('Choose a suggestion.');
+    }
+    if ($action === 'review') {
+        if (!$item) writingError('Choose a scene or chapter.');
+        discussionThread($book, $writer, $item, $id, $data['version']);
+        jsonResponse(['success' => true] + reviewSuggestion($book, $item, $id, $data['turn_id']));
+    }
     if ($action === 'send' && !in_array($data['mode'] ?? '', ['chat', 'propose'], true)) writingError('Choose a writing mode.');
-    if (!in_array($action, ['create','edit','dismiss','send'], true)) writingError('Unknown discussion action.');
+    if (!in_array($action, ['create','edit','dismiss','dismiss_all','send'], true)) writingError('Unknown discussion action.');
     $result = $action === 'send' ? sendDiscussion($book, $writer, $item, $data) : discussionChange($book, $writer, $item, $data);
     if (!$result['success']) writingResult($result);
     jsonResponse($result + discussionState($book, $writer, $item, $result['id']));

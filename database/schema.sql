@@ -246,6 +246,7 @@ CREATE TABLE IF NOT EXISTS writing_turns (
     thread_id INT NOT NULL,
     prompt TEXT NOT NULL,
     reply MEDIUMTEXT NOT NULL,
+    applied_text MEDIUMTEXT DEFAULT NULL,
     model VARCHAR(128) NOT NULL,
     revision INT UNSIGNED DEFAULT NULL,
     passage MEDIUMTEXT,
